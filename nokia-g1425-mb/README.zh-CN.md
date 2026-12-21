@@ -209,9 +209,9 @@ LED 相关的几个板级问题：
 
 ```text
 kernel.bin      3,432,138 B  sha256 a9b31235b5871481430c2c390bdc9d22409fe32a1774dfa9760cfaef2d8c607f
-sysupgrade.bin 13,721,917 B  sha256 3857a64ede13da4f4c71a6b9c8467fcb1c45fb9ff8a89ec07075be951d27df03
-slot_a_install 15,859,712 B  sha256 712880ae4275ae45c97eadb88a36ca9bbbb6966068b8d2ccbfcc6aade71096ac
-ubi.bin        11,534,336 B  sha256 0bf7ed8a6c165b950eb91a2b0ef6c972691681738ffcf63e4bc71a8729cdb341
+sysupgrade.bin 13,732,157 B  sha256 6c794b44ec766c23ce96bc8878bcc2c8f1f3e54fc10b770c3163e0c2ec0438ce
+slot_a_install 15,990,784 B  sha256 e988701935c865d4d83c8a451349c2c18410e8527c705211a6d29af757019b94
+ubi.bin        11,665,408 B  sha256 240ca7432a6e53fbf85c72da7182ae4b0cb9052439f9308e62281490bea8cde2
 ```
 
 ## 刷机与恢复
@@ -225,7 +225,8 @@ ubi.bin        11,534,336 B  sha256 0bf7ed8a6c165b950eb91a2b0ef6c972691681738ffc
 - 静态助手在擦除前先读取 `/configs` 下 2.4G/5G EEPROM 拼出 `wifi_cal`，恢复原始 OpenWrt HDR3 头，然后擦写 `mtd14`/`mtd15`、写入 `wifi_cal`、写 `flag`/`flagback`、擦除 `openwrt_data` 区域，最后直接 `reboot()`。因为原厂 rootfs 被擦除后动态库不可用，助手必须是静态链接并驻留在 tmpfs。
 - 通过原厂 Web `/mobile_up.cgi` 上传：RSA 加密登录获取 `sid`/`lsid`，取 `csrf_token` 后按 multipart 顺序先发 `csrf_token` 再发文件字段。
 - 实测结果：设备重启进入 OpenWrt，`mt7530-mmio` 无 reset timeout，`/data` 自动创建挂载，WiFi/LED/USB/FXS 均正常。
-- 验证用中转包：15,885,563 B，sha256 `e2d33636ad5d8b3e75afccb894e236111538a9da8410fdb94aae2489150334f6`（工具在设备移植工作目录 `port-nokia-g1425-mb/tools/`）。
+- 此前实机验证包（旧 2 模式 LED 镜像）：15,885,563 B，sha256 `e2d33636ad5d8b3e75afccb894e236111538a9da8410fdb94aae2489150334f6`（工具在设备移植工作目录 `port-nokia-g1425-mb/tools/`）。
+- 最新 4 模式 LED 镜像对应中转包（构建器自检通过）：16,016,635 B，sha256 `e81345305e95dcd1c074b4994c53118ed3e7d982cf799512ae24c4cbd419dd9b`。
 
 > 警告：单 A 中转包会覆盖原厂 A/B 两个槽并移除原厂回退；保留 bootloader、BMT/BBT、`bosa`、`ri`、`config`、`flag`/`flagback`、`wifi_cal`。刷前务必保留完整 NAND 备份和 UART 恢复能力。
 

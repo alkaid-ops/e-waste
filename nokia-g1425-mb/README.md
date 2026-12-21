@@ -209,9 +209,9 @@ Target is `econet/en7528`, device profile `nokia_g1425-mb-single-a`, DTS `en7528
 
 ```text
 kernel.bin      3,432,138 B  sha256 a9b31235b5871481430c2c390bdc9d22409fe32a1774dfa9760cfaef2d8c607f
-sysupgrade.bin 13,721,917 B  sha256 3857a64ede13da4f4c71a6b9c8467fcb1c45fb9ff8a89ec07075be951d27df03
-slot_a_install 15,859,712 B  sha256 712880ae4275ae45c97eadb88a36ca9bbbb6966068b8d2ccbfcc6aade71096ac
-ubi.bin        11,534,336 B  sha256 0bf7ed8a6c165b950eb91a2b0ef6c972691681738ffcf63e4bc71a8729cdb341
+sysupgrade.bin 13,732,157 B  sha256 6c794b44ec766c23ce96bc8878bcc2c8f1f3e54fc10b770c3163e0c2ec0438ce
+slot_a_install 15,990,784 B  sha256 e988701935c865d4d83c8a451349c2c18410e8527c705211a6d29af757019b94
+ubi.bin        11,665,408 B  sha256 240ca7432a6e53fbf85c72da7182ae4b0cb9052439f9308e62281490bea8cde2
 ```
 
 ## Flashing and recovery
@@ -225,7 +225,8 @@ A stock-A web UI path to OpenWrt single-A was implemented and validated:
 - Before erasing anything, the static helper reads `/configs` 2.4G/5G EEPROMs into `wifi_cal`, restores the original OpenWrt HDR3 header, erases/writes `mtd14`/`mtd15`, writes `wifi_cal`, updates `flag`/`flagback`, erases the `openwrt_data` region and calls `reboot()` directly. The helper must be statically linked and live in tmpfs because the stock rootfs is erased during the operation.
 - Upload via the stock web `/mobile_up.cgi`: RSA-encrypted login yields `sid`/`lsid`, then fetch `csrf_token` and send a multipart POST with the `csrf_token` field before the file field.
 - Result: the device rebooted into OpenWrt, `mt7530-mmio` probed without reset timeout, `/data` was created/mounted automatically, and Wi-Fi/LED/USB/FXS all worked.
-- Validated package: 15,885,563 B, sha256 `e2d33636ad5d8b3e75afccb894e236111538a9da8410fdb94aae2489150334f6` (tools in the local port workspace `port-nokia-g1425-mb/tools/`).
+- Previously validated package (old 2-state LED image): 15,885,563 B, sha256 `e2d33636ad5d8b3e75afccb894e236111538a9da8410fdb94aae2489150334f6` (tools in the local port workspace `port-nokia-g1425-mb/tools/`).
+- Latest 4-mode LED image package (builder self-check passed): 16,016,635 B, sha256 `e81345305e95dcd1c074b4994c53118ed3e7d982cf799512ae24c4cbd419dd9b`.
 
 > Warning: the single-A package overwrites both stock A/B slots and removes the stock fallback. It preserves bootloader, BMT/BBT, `bosa`, `ri`, `config`, `flag`/`flagback` and `wifi_cal`. Keep a full NAND backup and UART recovery path before flashing.
 
