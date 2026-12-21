@@ -194,7 +194,7 @@ LED 相关的几个板级问题：
 | LED 模式 / 按钮 | ✅ | 4 模式 `default/user/quiet/off`；按钮循环切换；`quiet` 仅电源亮，`off` 全灭 |
 | WLAN 按钮 | ✅ | AP down/up/txpower 恢复已验证 |
 | Reset / WPS 按钮 | 🟡 | Reset 走 base-files 默认；WPS 仅保留 base-files 脚本，未做专用逻辑 |
-| USB 2.0 ×2 | ✅ | 控制器、两个端口、5 V/3.3 V 供电、usb-storage 正常；尚未插 U 盘做枚举测试 |
+| USB 2.0 ×2 | ✅ | 控制器、两个端口、5 V/3.3 V 供电、usb-storage 正常；32GB/128GB U 盘实插枚举、ext4 格式化、256MB 写入和掉电后读回均通过（需关闭 HIGHMEM，见下文） |
 | FXS 电话口 | ✅ | PEF32001、DXS FW `0x2010300`、BBD IBB12、摘挂机/振铃/PCM 正常 |
 | Asterisk（FXS VoIP） | ✅ | 本地 dialplan 600 Echo 回环测试通过；未配置外部 SIP trunk/注册 |
 | LuCI / uhttpd / SSH | ✅ | HTTP/HTTPS 登录页正常；dropbear 监听 22；空密码首次 SSH 可用 |
@@ -208,10 +208,10 @@ LED 相关的几个板级问题：
 ### 固件产物（2026-12-21，ImmortalWrt 25.12）
 
 ```text
-kernel.bin      3,432,138 B  sha256 a9b31235b5871481430c2c390bdc9d22409fe32a1774dfa9760cfaef2d8c607f
-sysupgrade.bin 13,732,157 B  sha256 6c794b44ec766c23ce96bc8878bcc2c8f1f3e54fc10b770c3163e0c2ec0438ce
-slot_a_install 15,990,784 B  sha256 e988701935c865d4d83c8a451349c2c18410e8527c705211a6d29af757019b94
-ubi.bin        11,665,408 B  sha256 240ca7432a6e53fbf85c72da7182ae4b0cb9052439f9308e62281490bea8cde2
+kernel.bin      3,430,158 B  sha256 e6b4ecb674d7133535757060e09c4590ad7423b3fb15936ddc2e320e6163fc15
+sysupgrade.bin 13,732,157 B  sha256 a833b61964cd5c6f2b51963e5ac9228f16f579ffbe14e78b25deac6a834af794
+slot_a_install 15,990,784 B  sha256 6dfc1f30c7a901ec2f1abbfddae262859befcea0fd1adfd5dc9296b77a7a83ac
+ubi.bin        11,665,408 B  sha256 e155732cc59798462b1b2edc8a617b08123070a6835733b25a9ef28f7b57b1bd
 ```
 
 ## 刷机与恢复
@@ -226,7 +226,7 @@ ubi.bin        11,665,408 B  sha256 240ca7432a6e53fbf85c72da7182ae4b0cb9052439f9
 - 通过原厂 Web `/mobile_up.cgi` 上传：RSA 加密登录获取 `sid`/`lsid`，取 `csrf_token` 后按 multipart 顺序先发 `csrf_token` 再发文件字段。
 - 实测结果：设备重启进入 OpenWrt，`mt7530-mmio` 无 reset timeout，`/data` 自动创建挂载，WiFi/LED/USB/FXS 均正常。
 - 此前实机验证包（旧 2 模式 LED 镜像）：15,885,563 B，sha256 `e2d33636ad5d8b3e75afccb894e236111538a9da8410fdb94aae2489150334f6`（工具在设备移植工作目录 `port-nokia-g1425-mb/tools/`）。
-- 最新 4 模式 LED 镜像对应中转包（构建器自检通过）：16,016,635 B，sha256 `e81345305e95dcd1c074b4994c53118ed3e7d982cf799512ae24c4cbd419dd9b`。
+- 最新镜像对应中转包（构建器自检通过）：16,016,633 B，sha256 `a545cfd4c3e722f1eae60c32f933bdb390919c6730a067c6cc3c1cb1e3d20710`。
 
 > 警告：单 A 中转包会覆盖原厂 A/B 两个槽并移除原厂回退；保留 bootloader、BMT/BBT、`bosa`、`ri`、`config`、`flag`/`flagback`、`wifi_cal`。刷前务必保留完整 NAND 备份和 UART 恢复能力。
 
@@ -237,11 +237,11 @@ ubi.bin        11,665,408 B  sha256 240ca7432a6e53fbf85c72da7182ae4b0cb9052439f9
 1. 串口连接 J431（115200 8N1），智能插座断电重启，在 3 秒提示时按回车进入 bootbase 命令模式。
 2. 登录 bootbase 后执行 `xmdm 80020000 5cd12`，用 `sx` 把 U-Boot 二进制经 XMODEM 送入 RAM，然后 `jump 80020000`。
 3. 在 U-Boot 设置 `ipaddr 192.168.31.200`、`serverip 192.168.31.132`、`netmask 255.255.255.0`；TFTP 服务器运行在 `192.168.31.132`。
-4. `tftpboot 0x81000000 slot_a_install.bin` → `mtd erase spi-nand0 0x80000 0x3ee0000` → `mtd write spi-nand0 0x81000000 0x80000 0xf20000`。
+4. `tftpboot 0x81000000 slot_a_install.bin` → `mtd erase spi-nand0 0x80000 0x3ee0000` → `mtd write spi-nand0 0x81000000 0x80000 0xf40000`。
 5. 写 `flag`/`flagback`（`0x4600000` / `0x4640000`）为单 A `[0,0,1,14]`，`reset` 启动。
 6. 首次启动 `openwrt_data` init 会自动格式化 `/dev/mtd11` 并创建 `/data`。
 
-注意：U-Boot TFTP 对大于 16 MiB 的文件会损坏（实测偏移 0 被偏移 `0x1000000` 处的数据覆盖）；恢复原厂 mtd14/mtd15 时需用 <16 MiB 分块写入。当前 OpenWrt `slot_a_install.bin` 为 15.86 MiB，单文件安全。
+注意：U-Boot TFTP 对大于 16 MiB 的文件会损坏（实测偏移 0 被偏移 `0x1000000` 处的数据覆盖）；恢复原厂 mtd14/mtd15 时需用 <16 MiB 分块写入。当前 OpenWrt `slot_a_install.bin` 为 15,990,784 字节（15.25 MiB），单文件安全。
 
 ## 问题与未实现
 

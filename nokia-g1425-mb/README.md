@@ -194,7 +194,7 @@ Target is `econet/en7528`, device profile `nokia_g1425-mb-single-a`, DTS `en7528
 | LED modes / button | ✅ | Four modes `default/user/quiet/off`; button cycles them; `quiet` = power LED only, `off` = all off |
 | WLAN button | ✅ | AP down/up/txpower restore verified |
 | Reset / WPS buttons | 🟡 | Reset uses base-files default; WPS only has the base-files script, no dedicated logic |
-| USB 2.0 ×2 | ✅ | Controller, both ports, 5 V/3.3 V rails and usb-storage work; no physical U-disk enumeration test yet |
+| USB 2.0 ×2 | ✅ | Controller, both ports, 5 V/3.3 V rails and usb-storage work; real 32GB/128GB U-disks enumerated, ext4 format, 256MB write and post-power-cycle readback all passed (requires HIGHMEM disabled, see below) |
 | FXS phone port | ✅ | PEF32001, DXS FW `0x2010300`, BBD IBB12, hook/ring/PCM work |
 | Asterisk (FXS VoIP) | ✅ | Local dialplan 600 Echo loopback passed; no external SIP trunk/registration configured |
 | LuCI / uhttpd / SSH | ✅ | HTTP/HTTPS login page works; dropbear listens on 22; empty-password SSH works |
@@ -208,10 +208,10 @@ Target is `econet/en7528`, device profile `nokia_g1425-mb-single-a`, DTS `en7528
 ### Firmware artifacts (2026-12-21, ImmortalWrt 25.12)
 
 ```text
-kernel.bin      3,432,138 B  sha256 a9b31235b5871481430c2c390bdc9d22409fe32a1774dfa9760cfaef2d8c607f
-sysupgrade.bin 13,732,157 B  sha256 6c794b44ec766c23ce96bc8878bcc2c8f1f3e54fc10b770c3163e0c2ec0438ce
-slot_a_install 15,990,784 B  sha256 e988701935c865d4d83c8a451349c2c18410e8527c705211a6d29af757019b94
-ubi.bin        11,665,408 B  sha256 240ca7432a6e53fbf85c72da7182ae4b0cb9052439f9308e62281490bea8cde2
+kernel.bin      3,430,158 B  sha256 e6b4ecb674d7133535757060e09c4590ad7423b3fb15936ddc2e320e6163fc15
+sysupgrade.bin 13,732,157 B  sha256 a833b61964cd5c6f2b51963e5ac9228f16f579ffbe14e78b25deac6a834af794
+slot_a_install 15,990,784 B  sha256 6dfc1f30c7a901ec2f1abbfddae262859befcea0fd1adfd5dc9296b77a7a83ac
+ubi.bin        11,665,408 B  sha256 e155732cc59798462b1b2edc8a617b08123070a6835733b25a9ef28f7b57b1bd
 ```
 
 ## Flashing and recovery
@@ -226,7 +226,7 @@ A stock-A web UI path to OpenWrt single-A was implemented and validated:
 - Upload via the stock web `/mobile_up.cgi`: RSA-encrypted login yields `sid`/`lsid`, then fetch `csrf_token` and send a multipart POST with the `csrf_token` field before the file field.
 - Result: the device rebooted into OpenWrt, `mt7530-mmio` probed without reset timeout, `/data` was created/mounted automatically, and Wi-Fi/LED/USB/FXS all worked.
 - Previously validated package (old 2-state LED image): 15,885,563 B, sha256 `e2d33636ad5d8b3e75afccb894e236111538a9da8410fdb94aae2489150334f6` (tools in the local port workspace `port-nokia-g1425-mb/tools/`).
-- Latest 4-mode LED image package (builder self-check passed): 16,016,635 B, sha256 `e81345305e95dcd1c074b4994c53118ed3e7d982cf799512ae24c4cbd419dd9b`.
+- Latest image package (builder self-check passed): 16,016,633 B, sha256 `a545cfd4c3e722f1eae60c32f933bdb390919c6730a067c6cc3c1cb1e3d20710`.
 
 > Warning: the single-A package overwrites both stock A/B slots and removes the stock fallback. It preserves bootloader, BMT/BBT, `bosa`, `ri`, `config`, `flag`/`flagback` and `wifi_cal`. Keep a full NAND backup and UART recovery path before flashing.
 
@@ -237,11 +237,11 @@ Single-A has no slot B or stock fallback; if slot A is damaged, the only recover
 1. Connect UART to J431 (115200 8N1), power-cycle via smart plug, press Enter during the 3-second prompt to enter bootbase command mode.
 2. Log in to bootbase, run `xmdm 80020000 5cd12`, send the U-Boot binary with `sx` over XMODEM, then `jump 80020000`.
 3. In U-Boot set `ipaddr 192.168.31.200`, `serverip 192.168.31.132`, `netmask 255.255.255.0`; the TFTP server runs on `192.168.31.132`.
-4. `tftpboot 0x81000000 slot_a_install.bin` → `mtd erase spi-nand0 0x80000 0x3ee0000` → `mtd write spi-nand0 0x81000000 0x80000 0xf20000`.
+4. `tftpboot 0x81000000 slot_a_install.bin` → `mtd erase spi-nand0 0x80000 0x3ee0000` → `mtd write spi-nand0 0x81000000 0x80000 0xf40000`.
 5. Write `flag`/`flagback` (`0x4600000` / `0x4640000`) with single-A `[0,0,1,14]`, then `reset`.
 6. On first boot, the `openwrt_data` init formats `/dev/mtd11` and creates `/data` automatically.
 
-Note: U-Boot TFTP corrupts files larger than 16 MiB (observed: offset 0 overwritten with data from offset `0x1000000`); restoring stock mtd14/mtd15 requires chunks smaller than 16 MiB. The current OpenWrt `slot_a_install.bin` is 15.86 MiB and fits in one file.
+Note: U-Boot TFTP corrupts files larger than 16 MiB (observed: offset 0 overwritten with data from offset `0x1000000`); restoring stock mtd14/mtd15 requires chunks smaller than 16 MiB. The current OpenWrt `slot_a_install.bin` is 15,990,784 bytes (15.25 MiB) and fits in one file.
 
 ## Issues and unimplemented features
 
