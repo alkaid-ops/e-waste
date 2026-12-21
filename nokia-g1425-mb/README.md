@@ -67,13 +67,13 @@ GPIO assignments come from the stock `/usr/hwconfig/G1425MB/hcfg.conf`, `led.con
 | Reset | GPIO0 | `KEY_RESTART` | base-files default logic |
 | WLAN | GPIO32 | `KEY_WLAN` | `wlan` script: AP down/up |
 | WPS | GPIO30 | `KEY_WPS_BUTTON` | base-files `/etc/rc.button/wps`, no extra logic |
-| LED switch | GPIO34 | `KEY_LIGHTS_TOGGLE` | `g1425mb-leds toggle`: all off/restore; state in `/var/run`, defaults to on after reboot |
+| LED switch | GPIO34 | `KEY_LIGHTS_TOGGLE` | `g1425mb-leds toggle`: cycles `default -> user -> quiet -> off -> default`; state in `/var/run`, boot mode from UCI `mode` |
 
 Board-specific LED notes:
 
 - **LAN LEDs**: after reset EN7528 muxes GPIO31/33/35/37 to the switch LAN LED function, so writing `gpio-leds` brightness alone does not change the physical LEDs. `pinctrl-en7528` adds a GPIO request callback that clears the matching `GPIO_LANx_LEDy_MODE` bits in SCU `0x1fa2015c` when GPIO30–37 are requested, switching the pads back to GPIO.
 - **5G LED**: it is not on an EN7528 GPIO and is not controlled by the normal `mt76-phy1` register path; it is driven by the MT7613 firmware LED1 MCU command. `999-mt7615-5g-led-mcu.patch` in `package/kernel/mt76` sends `mt76_mcu_send_msg(&dev->mt76, 0x17ed, req, 8, false)` with `{ led_idx=1, enhance=0x02000002 / 0x01000000 }` for steady on/off.
-- **LED helper**: `g1425mb-leds` provides `on|off|toggle|status|restore|wifi-wait`. `wifi-wait` waits in the background for the `mt76-phy0/1` LED class devices before setting them steady-on, avoiding the boot-order issue where the Wi-Fi LEDs keep blinking.
+- **LED helper**: `g1425mb-leds` provides four modes: `default` (function-driven: power + LAN/WAN/PON link, Wi-Fi steady on, VoIP daemon), `user` (runs `/etc/g1425mb-leds.user`, configurable via UCI `user_script`), `quiet` (only the power LED), and `off` (all LEDs off). Commands: `default|user|quiet|off|mode|toggle|status|restore`. `wifi-wait` waits in the background for the `mt76-phy0/1` LED class devices and then applies the current mode, avoiding the boot-order issue where the Wi-Fi LEDs keep blinking. An example user script is installed at `/usr/share/g1425mb-leds/user.example`.
 
 ## Debug UART
 
@@ -191,7 +191,7 @@ Target is `econet/en7528`, device profile `nokia_g1425-mb-single-a`, DTS `en7528
 | 2.4 GHz Wi-Fi | ✅ | MT7603E, per-unit calibration, open AP by default, 2.4G LED steady on |
 | 5 GHz Wi-Fi | ✅ | MT7663/mt7615e, per-unit calibration, open AP by default, 5G LED steady on via MCU |
 | LAN LEDs | ✅ | LAN1–3 link-only, LAN4/WAN link; off when unplugged |
-| LED master switch/button | ✅ | `lights_toggle` all off/restore; defaults to on after reboot |
+| LED modes / button | ✅ | Four modes `default/user/quiet/off`; button cycles them; `quiet` = power LED only, `off` = all off |
 | WLAN button | ✅ | AP down/up/txpower restore verified |
 | Reset / WPS buttons | 🟡 | Reset uses base-files default; WPS only has the base-files script, no dedicated logic |
 | USB 2.0 ×2 | ✅ | Controller, both ports, 5 V/3.3 V rails and usb-storage work; no physical U-disk enumeration test yet |

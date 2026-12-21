@@ -67,13 +67,13 @@ LED/按键 GPIO 来自原厂 `/usr/hwconfig/G1425MB/hcfg.conf`、`led.conf` 及 
 | Reset | GPIO0 | `KEY_RESTART` | base-files 默认逻辑 |
 | WLAN | GPIO32 | `KEY_WLAN` | `wlan` 脚本：AP down/up |
 | WPS | GPIO30 | `KEY_WPS_BUTTON` | base-files `/etc/rc.button/wps`，未做额外逻辑 |
-| LED 开关 | GPIO34 | `KEY_LIGHTS_TOGGLE` | `g1425mb-leds toggle`：全灭/恢复，状态在 `/var/run`，重启后默认开 |
+| LED 开关 | GPIO34 | `KEY_LIGHTS_TOGGLE` | `g1425mb-leds toggle`：按 `default -> user -> quiet -> off -> default` 循环；状态在 `/var/run`，启动模式由 UCI `mode` 决定 |
 
 LED 相关的几个板级问题：
 
 - **LAN LED**：EN7528 复位后把 GPIO31/33/35/37 复用为 switch LAN LED 功能，单独写 `gpio-leds` 不会改变物理灯。`pinctrl-en7528` 新增 GPIO request 回调，在申请 GPIO30–37 时清除 SCU `0x1fa2015c` 中对应的 `GPIO_LANx_LEDy_MODE` 位，把焊盘切回 GPIO。
 - **5G LED**：不在 EN7528 GPIO 上，也不受 `mt76-phy1` 普通寄存器路径控制；它由 MT7613 固件的 LED1 MCU 命令驱动。`package/kernel/mt76` 中补丁 `999-mt7615-5g-led-mcu.patch` 在 steady on/off 时发送 `mt76_mcu_send_msg(&dev->mt76, 0x17ed, req, 8, false)`，负载为 `{ led_idx=1, enhance=0x02000002 / 0x01000000 }`。
-- **LED 小插件**：`g1425mb-leds` 提供 `on|off|toggle|status|restore|wifi-wait`；`wifi-wait` 后台等待 `mt76-phy0/1` LED class 出现后再设为常亮，避免启动时序导致 WiFi LED 继续闪。
+- **LED 小插件**：`g1425mb-leds` 提供四种模式：`default`（功能驱动：电源 + LAN/WAN/PON link、Wi-Fi 常亮、VoIP 守护进程）、`user`（执行用户脚本 `/etc/g1425mb-leds.user`，可由 UCI `user_script` 指定）、`quiet`（仅电源亮）、`off`（全灭）。命令为 `default|user|quiet|off|mode|toggle|status|restore`；`wifi-wait` 后台等待 `mt76-phy0/1` LED class 出现后按当前模式应用，避免启动时序导致 WiFi LED 继续闪。示例脚本位于 `/usr/share/g1425mb-leds/user.example`。
 
 ## 调试串口
 
@@ -191,7 +191,7 @@ LED 相关的几个板级问题：
 | 2.4 GHz Wi-Fi | ✅ | MT7603E，per-unit 校准，默认开放 AP，2.4G LED 常亮 |
 | 5 GHz Wi-Fi | ✅ | MT7663/mt7615e，per-unit 校准，默认开放 AP，5G LED 经 MCU 命令常亮 |
 | LAN LED | ✅ | LAN1–3 link-only，LAN4/WAN link；未插线灭 |
-| LED 总开关 / 按钮 | ✅ | `lights_toggle` 全灭/恢复；重启默认开 |
+| LED 模式 / 按钮 | ✅ | 4 模式 `default/user/quiet/off`；按钮循环切换；`quiet` 仅电源亮，`off` 全灭 |
 | WLAN 按钮 | ✅ | AP down/up/txpower 恢复已验证 |
 | Reset / WPS 按钮 | 🟡 | Reset 走 base-files 默认；WPS 仅保留 base-files 脚本，未做专用逻辑 |
 | USB 2.0 ×2 | ✅ | 控制器、两个端口、5 V/3.3 V 供电、usb-storage 正常；尚未插 U 盘做枚举测试 |
