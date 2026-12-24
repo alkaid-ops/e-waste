@@ -7,6 +7,42 @@ This guide documents the flashing route **validated on hardware on 2026-12-24** 
 > This repository contains documentation only: no firmware binaries, stock backups, device MAC/serial numbers or credentials.  
 > Only use this procedure on your own device; do not arm GPON laser/TX or register with an OLT.
 
+## One-Shot Tool (Recommended)
+
+This repository includes [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py), which automates sections 3–7 of this guide:
+
+1. Stock Web admin login (default account `CMCCAdmin`; password prompted interactively)
+2. Try the dynamic Telnet password derived from the stock WLAN KeyPassphrase + admin password, falling back to the static Telnet password configured via Web
+3. Enable LAN Telnet → Telnet login → `su` root
+4. Read-only preflight of the stock 15-MTD layout, `kernel0` slot header and `others` `BootImageNum=1`
+5. Serve the padded image via a temporary host HTTP server, fetch it on device and verify size/SHA-256
+6. Write slot 0 and verify by reading it back from NAND
+7. Unmount and erase the six stock tail partitions, verifying every 2 MiB chunk is `0xff`
+8. Change only byte 22 of `others` (`1`→`0`), verify the read-back, `sync` and reboot
+
+Prerequisites: follow Section 2 for cabling/static host IP, have a complete stock backup, and provide the image file (no binary is distributed in this repository).
+
+```bash
+# Validate the image/slot header and print the plan without contacting the device
+python3 tools/flash-sk-d743s.py --image /path/sk-d743s-6mtd.uImage --dry-run
+
+# Flash (prompts for the stock Web admin password; su uses the same password by default)
+python3 tools/flash-sk-d743s.py --image /path/sk-d743s-6mtd.uImage
+```
+
+Common options:
+
+- `--admin-user` (default `CMCCAdmin`), `--admin-password` (or env `SK_ADMIN_PASSWORD`)
+- `--root-password` (or `SK_ROOT_PASSWORD`; defaults to the admin password)
+- `--telnet-password` (or `SK_TELNET_PASSWORD`; otherwise tries the auto-derived dynamic password, then the static password the tool sets via Web)
+- `--host-ip` (auto-detects the route source IP; refuses if not in the stock `/24`)
+- `--yes` (skip the interactive `FLASH` confirmation; for non-interactive use)
+- `--image-sha256` / `--allow-unknown-image` (explicit overrides when using another image)
+
+The tool performs read-only preflight checks before writing anything, only touches `others` after all earlier checks pass, never writes `u-boot`, `kernel1`, `parameter_tags`, `wlan`, `usercfg` or `middleware`, and never stores credentials. If the admin password is unknown, do the stock factory reset in Section 3.1 first (after a complete backup).
+
+> The script packages the hardware-validated command sequence from this guide; start with `--dry-run` and make sure you have a complete stock backup before using it on a device.
+
 ---
 
 ## 0. Read First: Risks and Irreversible Steps

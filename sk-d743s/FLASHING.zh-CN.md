@@ -7,6 +7,42 @@
 > 本仓库只提供文档，不包含固件二进制、原厂备份、设备 MAC/序列号或任何口令/凭据。  
 > 操作只针对自有设备；不要开启 GPON 激光/TX，不要做 OLT 注册。
 
+## 一键工具（推荐）
+
+仓库提供一键脚本 [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py)，自动完成本教程第 3–7 节：
+
+1. 原厂 Web 管理员登录（默认账号 `CMCCAdmin`，口令交互输入）
+2. 尝试从原厂 WLAN 页获取动态 Telnet 口令（WLAN KeyPassphrase + 管理员口令），并按需回退到 Web 设置的静态口令
+3. 开启 LAN Telnet → Telnet 登录 → `su` root
+4. 只读预检原厂 15-MTD 布局、`kernel0` 槽头和 `others` 的 `BootImageNum=1`
+5. 通过临时本机 HTTP 服务上传镜像并核对大小/SHA-256
+6. 写入槽 0 并从 NAND 回读校验 SHA-256
+7. 卸载并擦除尾部六分区，逐块校验全 `0xff`
+8. 仅修改 `others` 偏移 22 的单字节、回读校验、`sync` 并重启
+
+前置条件：按第 2 节接好网线、配置主机静态 IP、已有完整原厂备份，并准备好镜像文件（本仓库不分发二进制）。
+
+```bash
+# 先做镜像/槽头校验并查看计划，不接触设备
+python3 tools/flash-sk-d743s.py --image /path/sk-d743s-6mtd.uImage --dry-run
+
+# 真正刷写（交互输入原厂 Web 管理员口令；su 口令默认复用同一口令）
+python3 tools/flash-sk-d743s.py --image /path/sk-d743s-6mtd.uImage
+```
+
+常用参数：
+
+- `--admin-user`（默认 `CMCCAdmin`）、`--admin-password`（或环境变量 `SK_ADMIN_PASSWORD`）
+- `--root-password`（或 `SK_ROOT_PASSWORD`；不提供时默认同管理员口令）
+- `--telnet-password`（或 `SK_TELNET_PASSWORD`；不提供时先尝试自动动态口令，再尝试自动设置的静态口令）
+- `--host-ip`（默认自动检测到原厂网段的路由源地址；不在原厂 `/24` 网段时会报错并提示）
+- `--yes`（跳过输入 `FLASH` 确认，适合非交互执行）
+- `--image-sha256` / `--allow-unknown-image`（仅在使用其它镜像时显式覆盖）
+
+工具会在写入前只读预检，全部校验通过才动 `others`；不写 `u-boot`、`kernel1`、`parameter_tags`、`wlan`、`usercfg`、`middleware`；不保存任何口令。管理员口令未知时，请先按 3.1 节完成原厂恢复默认（务必先有完整备份）。
+
+> 脚本封装的是下方教程中已实机验证的完整命令序列，首次使用建议先 `--dry-run` 并确保手上有可回退的原厂完整备份。
+
 ---
 
 ## 0. 先读：风险与不可逆点
