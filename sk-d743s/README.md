@@ -250,7 +250,7 @@ sk-d743s-6mtd.uImage (6-MTD slot image)
 
 ## Flashing and recovery
 
-> For complete step-by-step commands, checksums, PBX configuration restore and troubleshooting, see **[FLASHING.md](FLASHING.md)**. A one-shot helper is also provided at [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py) (run `--dry-run` first to validate the image).
+> For complete step-by-step commands, checksums, PBX configuration restore and troubleshooting, see **[FLASHING.md](FLASHING.md)**. The one-shot tool is at [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py) (prerequisites + one command).
 
 ### Stock-to-custom zero-disassembly upgrade path (validated on hardware 2026-12-24)
 

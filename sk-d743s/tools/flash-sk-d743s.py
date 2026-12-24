@@ -13,7 +13,15 @@ middleware. It requires an existing complete stock partition backup and
 a verified 6-MTD slot image. Credentials are never stored by this script;
 pass them via environment variables or interactive prompt.
 
-Tested command sequence is documented in ../FLASHING.md. Use with care.
+Typical use (after the prerequisites: cable, stable power, full stock backup,
+admin password, and sk-d743s-6mtd.uImage in cwd or SK_IMAGE):
+
+    sudo python3 sk-d743s/tools/flash-sk-d743s.py
+
+The script auto-finds the image, auto-adds/removes a temporary host /24 alias
+when run as root, prompts once for the stock Web admin password, and proceeds
+after all read-only preflight checks pass. Use --dry-run first if desired.
+The hardware-validated sequence is documented in ../FLASHING.md. Use with care.
 """
 
 import argparse
@@ -27,8 +35,10 @@ import pathlib
 import re
 import secrets
 import select
+import shutil
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -150,11 +160,52 @@ def parse_slot_image(data):
     }
 
 
+def auto_find_image():
+    env_img = os.environ.get("SK_IMAGE")
+    if env_img:
+        return env_img
+    names = [
+        "sk-d743s-6mtd.uImage",
+        "sk-d743s-6mtd-pad.bin",
+        "sk-d743s-backup/sk-d743s-6mtd.uImage",
+        "sk-d743s-backup/sk-d743s-6mtd-pad.bin",
+    ]
+    roots = [pathlib.Path.cwd()]
+    here = pathlib.Path(__file__).resolve().parent
+    for p in [here, here.parent, here.parent.parent, here.parent.parent.parent]:
+        if p not in roots:
+            roots.append(p)
+    seen = set()
+    for root in roots:
+        for name in names:
+            cand = (root / name)
+            try:
+                rp = cand.resolve()
+            except OSError:
+                continue
+            if rp in seen:
+                continue
+            seen.add(rp)
+            if cand.is_file():
+                return str(cand)
+    raise FlashError(
+        "SK-D743S image not found. Put sk-d743s-6mtd.uImage in the current directory "
+        "(or pass --image /path/... or set SK_IMAGE=/path/...)."
+    )
+
+
 def load_and_validate_image(path, expected_sha=None, allow_unknown=False):
     p = pathlib.Path(path)
     if not p.is_file():
         raise FlashError(f"image not found: {p}")
-    raw = p.read_bytes()
+    blob = p.read_bytes()
+    # Accept either the raw slot image or an erase-block-padded .bin copy.
+    raw = blob
+    if len(blob) >= 0x60 and blob[:16] == SLOT_MAGIC:
+        total_hdr = le32(blob, 0x54)
+        if (len(blob) > total_hdr and len(blob) % ERASE_BLOCK == 0
+                and total_hdr > SLOT_HDR_SIZE and blob[total_hdr:] == b"\xff" * (len(blob) - total_hdr)):
+            raw = blob[:total_hdr]
     raw_sha = sha256_bytes(raw)
     if expected_sha is None and not allow_unknown:
         expected_sha = KNOWN_IMAGE_SHA256
@@ -185,17 +236,6 @@ def load_and_validate_image(path, expected_sha=None, allow_unknown=False):
     }
 
 
-def detect_host_ip(stock_ip):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect((stock_ip, 80))
-        return s.getsockname()[0]
-    except OSError as e:
-        raise FlashError(f"cannot determine local route to {stock_ip}: {e}")
-    finally:
-        s.close()
-
-
 def check_same_subnet(host_ip, stock_ip):
     try:
         socket.inet_aton(host_ip)
@@ -203,6 +243,91 @@ def check_same_subnet(host_ip, stock_ip):
     except OSError:
         return False
     return host_ip.split(".")[:3] == stock_ip.split(".")[:3]
+
+
+def _ip_binary():
+    for cand in (shutil.which("ip"), "/sbin/ip", "/usr/sbin/ip", "/bin/ip"):
+        if cand and os.path.exists(cand):
+            return cand
+    raise FlashError("Linux 'ip' command not found; configure host IP manually and pass --host-ip")
+
+
+def _run_ip(ip_bin, args):
+    return subprocess.run([ip_bin] + args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def list_ipv4_addrs(ip_bin):
+    r = _run_ip(ip_bin, ["-4", "-o", "addr", "show"])
+    out = []
+    for line in r.stdout.splitlines():
+        m = re.match(r"^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/(\d+)", line)
+        if m:
+            out.append((m.group(2), int(m.group(3)), m.group(1).split("@", 1)[0]))
+    return out
+
+
+def detect_iface(ip_bin):
+    r = _run_ip(ip_bin, ["route", "show", "default"])
+    m = re.search(r"\bdefault\b.*\bdev\s+(\S+)", r.stdout)
+    if m:
+        return m.group(1)
+    for name in sorted(os.listdir("/sys/class/net")) if os.path.isdir("/sys/class/net") else []:
+        if name == "lo" or name.startswith(("docker", "br-", "veth", "virbr", "tun", "tap")):
+            continue
+        carrier = pathlib.Path("/sys/class/net") / name / "carrier"
+        try:
+            if carrier.read_text().strip() == "1":
+                return name
+        except OSError:
+            continue
+    return None
+
+
+def ensure_host_ip(stock_ip, requested_ip=None, iface_hint=None):
+    """Return (host_ip, cleanup_callback). Optionally add/remove a temp /24 alias as root."""
+    if requested_ip:
+        if not check_same_subnet(requested_ip, stock_ip):
+            raise FlashError(
+                f"--host-ip {requested_ip} is not in stock subnet {stock_ip}/24"
+            )
+        return requested_ip, None
+    ip_bin = _ip_binary()
+    addrs = list_ipv4_addrs(ip_bin)
+    for addr, prefix, dev in addrs:
+        if check_same_subnet(addr, stock_ip):
+            return addr, None
+    if os.geteuid() != 0:
+        raise FlashError(
+            f"no host IPv4 address in stock subnet {stock_ip}/24.\n"
+            "    Run this command with sudo so it can automatically add/remove a temporary\n"
+            "    address (e.g. 192.168.1.132/24), or add one manually / pass --host-ip."
+        )
+    iface = iface_hint or detect_iface(ip_bin)
+    if not iface:
+        raise FlashError("could not auto-detect host Ethernet interface; pass --iface eth0")
+    prefix3 = stock_ip.split(".")[:3]
+    used = {a for a, _, _ in addrs}
+    temp_ip = None
+    for last in range(132, 250):
+        cand = ".".join(prefix3 + [str(last)])
+        if cand not in used and cand != stock_ip:
+            temp_ip = cand
+            break
+    if not temp_ip:
+        raise FlashError("could not choose a temporary host IP in stock subnet")
+    r = _run_ip(ip_bin, ["addr", "add", f"{temp_ip}/24", "dev", iface])
+    if r.returncode != 0:
+        raise FlashError(
+            f"failed to add temporary host IP {temp_ip}/24 on {iface}: {r.stderr.strip()}"
+        )
+    info(f"auto-added temporary host IP {temp_ip}/24 on {iface}")
+    def cleanup():
+        rr = _run_ip(ip_bin, ["addr", "del", f"{temp_ip}/24", "dev", iface])
+        if rr.returncode == 0:
+            info(f"removed temporary host IP {temp_ip}/24 from {iface}")
+        else:
+            warn(f"could not remove temporary IP {temp_ip}/24 from {iface}: {rr.stderr.strip()}")
+    return temp_ip, cleanup
 
 
 class QuietHTTPHandler(http.server.SimpleHTTPRequestHandler):
@@ -829,12 +954,10 @@ def confirm_plan(img, args):
     info("Never written: u-boot, kernel1, parameter_tags, wlan, usercfg, middleware.")
     if args.yes:
         return
-    if not sys.stdin.isatty():
-        raise FlashError("confirmation required: pass --yes for non-interactive use")
-    print("\nType FLASH (uppercase) to continue, anything else aborts: ", end="", flush=True)
-    ans = input().strip()
-    if ans != "FLASH":
-        raise FlashError("aborted by user")
+    info("Starting flash automatically in 5 seconds (Ctrl+C aborts before any flash write) ...")
+    for n in range(5, 0, -1):
+        print(f"    {n} ...", flush=True)
+        time.sleep(1)
 
 
 def main(argv=None):
@@ -842,9 +965,10 @@ def main(argv=None):
         description="One-shot stock -> 6-MTD OpenWrt flasher for Skyworth SK-D743S",
         epilog="Credentials can be provided via env SK_ADMIN_PASSWORD, SK_TELNET_PASSWORD, SK_ROOT_PASSWORD or interactive prompt.",
     )
-    ap.add_argument("--image", required=True, help="path to verified 6-MTD slot image (sk-d743s-6mtd.uImage)")
+    ap.add_argument("--image", help="path to verified 6-MTD slot image (default: auto-find sk-d743s-6mtd.uImage in cwd/repo; SK_IMAGE also accepted)")
     ap.add_argument("--stock-ip", default="192.168.1.1", help="stock firmware Web/LAN IP (default 192.168.1.1)")
-    ap.add_argument("--host-ip", help="host IP reachable by stock device (default: route source IP; must be in stock /24)")
+    ap.add_argument("--host-ip", help="host IP reachable by stock device (default: auto-detect stock-subnet IP; as root auto-adds/removes one)")
+    ap.add_argument("--iface", help="host interface to use when auto-adding a temporary stock-subnet IP (default: default-route interface)")
     ap.add_argument("--http-port", type=int, default=0, help="host HTTP port (default: ephemeral)")
     ap.add_argument("--admin-user", default=os.environ.get("SK_ADMIN_USER", "CMCCAdmin"))
     ap.add_argument("--admin-password", default=os.environ.get("SK_ADMIN_PASSWORD"))
@@ -856,10 +980,17 @@ def main(argv=None):
     ap.add_argument("--allow-unknown-image", action="store_true",
                     help="allow an image that does not match the published SHA-256 (slot CRC still checked)")
     ap.add_argument("--dry-run", action="store_true", help="validate image and print plan; do not contact device")
-    ap.add_argument("--yes", action="store_true", help="skip the interactive FLASH confirmation")
+    ap.add_argument("--yes", action="store_true", help="skip the 5-second pre-flash countdown")
     args = ap.parse_args(argv)
 
+    net_cleanup = None
+    cli = None
     try:
+        info("SK-D743S one-shot flasher: stock firmware -> 6-MTD OpenWrt")
+        info("Prerequisite: complete stock backup, stable power, stock Web admin credentials.")
+        if not args.image:
+            args.image = auto_find_image()
+        info(f"Using image: {args.image}")
         img = load_and_validate_image(args.image, args.image_sha256, args.allow_unknown_image)
         if args.dry_run:
             info(f"slot check OK: version={img['meta']['version']} name={img['meta']['name']!r} "
@@ -871,47 +1002,25 @@ def main(argv=None):
         if not args.admin_password:
             if not sys.stdin.isatty():
                 raise FlashError("provide --admin-password or SK_ADMIN_PASSWORD")
-            args.admin_password = getpass.getpass("Stock Web admin password: ")
+            args.admin_password = getpass.getpass("Stock Web admin password (原厂 Web 管理员口令): ")
         if not args.root_password:
             args.root_password = args.admin_password
             info("root password not given: using the Web admin password for su")
 
-        if args.host_ip:
-            host_ip = args.host_ip
-        else:
-            host_ip = detect_host_ip(args.stock_ip)
-        if not check_same_subnet(host_ip, args.stock_ip):
-            raise FlashError(
-                f"host IP {host_ip} is not in stock subnet {args.stock_ip}/24.\n"
-                "    Add a temporary static IP (e.g. sudo ip addr add 192.168.1.132/24 dev eth0), "
-                "or pass --host-ip <ip reachable by the device>."
-            )
+        host_ip, net_cleanup = ensure_host_ip(args.stock_ip, args.host_ip, args.iface)
         base = f"http://{args.stock_ip}"
         if not tcp_open(args.stock_ip, 80, 2):
             raise FlashError(f"cannot connect to stock Web at {base}; check cable/IP")
         web, token = stock_web_login(base, args.admin_user, args.admin_password)
         keypasses = scrape_wlan_keypassphrases(web)
         temp_telnet_pw = secrets.token_hex(8)
-        if args.telnet_password:
-            web_telnet_pw = args.telnet_password
-        else:
-            web_telnet_pw = temp_telnet_pw
+        web_telnet_pw = args.telnet_password or temp_telnet_pw
         enable_telnet(web, token, web_telnet_pw)
         if not wait_tcp_open(args.stock_ip, 23, 10):
             raise FlashError("port 23 did not open after enabling LAN Telnet")
         ok("TCP 23 open")
 
-        candidates = []
         if args.telnet_password:
-            candidates.append(args.telnet_password)
-        for kp in keypasses:
-            c = kp + args.admin_password
-            if c not in candidates:
-                candidates.append(c)
-        if temp_telnet_pw not in candidates:
-            candidates.append(temp_telnet_pw)
-        if args.telnet_password:
-            # explicit first, then one auto dynamic candidate if different
             ordered = [args.telnet_password]
             for kp in keypasses:
                 c = kp + args.admin_password
@@ -924,7 +1033,6 @@ def main(argv=None):
                 c = kp + args.admin_password
                 if c not in ordered:
                     ordered.append(c)
-                if len(ordered) >= 1:
                     break
             if temp_telnet_pw not in ordered:
                 ordered.append(temp_telnet_pw)
@@ -944,6 +1052,7 @@ def main(argv=None):
         cli.send_line("reboot")
         time.sleep(1.0)
         cli.close()
+        cli = None
         ok(
             "Flash complete and reboot issued. Wait for OpenWrt to boot (WAN DHCP or LAN 192.168.1.1), "
             "then run the verification commands in FLASHING.md section 8."
@@ -958,6 +1067,14 @@ def main(argv=None):
     except Exception as e:
         print(f"\nERROR: {type(e).__name__}: {e}\n", file=sys.stderr)
         return 1
+    finally:
+        if cli:
+            cli.close()
+        if net_cleanup:
+            try:
+                net_cleanup()
+            except Exception as e:
+                warn(f"temporary host IP cleanup failed: {e}")
 
 
 if __name__ == "__main__":

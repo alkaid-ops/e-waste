@@ -9,41 +9,38 @@ This guide documents the flashing route **validated on hardware on 2026-12-24** 
 
 ## One-Shot Tool (Recommended)
 
-This repository includes [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py), which automates sections 3–7 of this guide:
+### Prerequisites (then it is just one command)
 
-1. Stock Web admin login (default account `CMCCAdmin`; password prompted interactively)
-2. Try the dynamic Telnet password derived from the stock WLAN KeyPassphrase + admin password, falling back to the static Telnet password configured via Web
-3. Enable LAN Telnet → Telnet login → `su` root
-4. Read-only preflight of the stock 15-MTD layout, `kernel0` slot header and `others` `BootImageNum=1`
-5. Serve the padded image via a temporary host HTTP server, fetch it on device and verify size/SHA-256
-6. Write slot 0 and verify by reading it back from NAND
-7. Unmount and erase the six stock tail partitions, verifying every 2 MiB chunk is `0xff`
-8. Change only byte 22 of `others` (`1`→`0`), verify the read-back, `sync` and reboot
+1. Connect the host Ethernet port to a stock SK-D743S LAN port and keep device power stable. If the host has no `192.168.1.x/24` address, no problem: when run with `sudo`, the script adds a temporary `192.168.1.132/24` and removes it automatically at the end.
+2. Have a **complete stock partition backup** stored offline on the host (do not flash without one).
+3. Put the verified 6-MTD slot image in the current directory as `sk-d743s-6mtd.uImage` (no binary is distributed in this repository; alternatively use `SK_IMAGE=/path/...` or `--image`; an already 128 KiB-padded `sk-d743s-6mtd-pad.bin` is also accepted).
+4. Know the stock Web admin password (default account `CMCCAdmin`; if lost, do the stock factory reset in Section 3.1 first, after a complete backup).
 
-Prerequisites: follow Section 2 for cabling/static host IP, have a complete stock backup, and provide the image file (no binary is distributed in this repository).
+### One Command
+
+From the repository root or any directory (the script searches the current directory, the script directory and its parent directories for the image):
 
 ```bash
-# Validate the image/slot header and print the plan without contacting the device
-python3 tools/flash-sk-d743s.py --image /path/sk-d743s-6mtd.uImage --dry-run
-
-# Flash (prompts for the stock Web admin password; su uses the same password by default)
-python3 tools/flash-sk-d743s.py --image /path/sk-d743s-6mtd.uImage
+sudo python3 sk-d743s/tools/flash-sk-d743s.py
 ```
 
-Common options:
+Or from the `e-waste` repository root directly:
 
-- `--admin-user` (default `CMCCAdmin`), `--admin-password` (or env `SK_ADMIN_PASSWORD`)
-- `--root-password` (or `SK_ROOT_PASSWORD`; defaults to the admin password)
-- `--telnet-password` (or `SK_TELNET_PASSWORD`; otherwise tries the auto-derived dynamic password, then the static password the tool sets via Web)
-- `--host-ip` (auto-detects the route source IP; refuses if not in the stock `/24`)
-- `--yes` (skip the interactive `FLASH` confirmation; for non-interactive use)
-- `--image-sha256` / `--allow-unknown-image` (explicit overrides when using another image)
+```bash
+sudo ./sk-d743s/tools/flash-sk-d743s.py
+```
 
-The tool performs read-only preflight checks before writing anything, only touches `others` after all earlier checks pass, never writes `u-boot`, `kernel1`, `parameter_tags`, `wlan`, `usercfg` or `middleware`, and never stores credentials. If the admin password is unknown, do the stock factory reset in Section 3.1 first (after a complete backup).
+The script automatically:
+
+- Finds and validates the image slot header/CRC/SHA-256 (defaults to the published 6-MTD image hash)
+- Temporarily adds a host `192.168.1.x/24` address (and removes it at the end)
+- Logs in to stock Web (prompts once for the admin password, hidden input), derives the dynamic Telnet password with a static fallback, enables LAN Telnet, logs in over Telnet and `su`-es to root (uses the admin password for `su` by default)
+- Read-only preflight of the stock 15-MTD layout, `kernel0` slot header and `others` `BootImageNum=1`
+- Prints the plan and counts down 5 seconds (Ctrl+C aborts before any flash write; `--yes` skips the countdown), then uploads/verifies the image, writes slot 0 and verifies from NAND, unmounts/erases the six tail partitions with full `0xff` verification, changes only byte 22 of `others` and verifies, then `sync` and reboots
+
+Optional flags/env: `--dry-run` (image validation only), `SK_ADMIN_PASSWORD` (non-interactive password), `--root-password`/`SK_ROOT_PASSWORD` (if `su` differs), `--telnet-password`/`SK_TELNET_PASSWORD` (if Telnet password is unusual), `--image`/`SK_IMAGE`, `--host-ip`/`--iface`, `--yes`. See `--help` for all options. The tool never stores credentials and never writes `u-boot`, `kernel1`, `parameter_tags`, `wlan`, `usercfg` or `middleware`.
 
 > The script packages the hardware-validated command sequence from this guide; start with `--dry-run` and make sure you have a complete stock backup before using it on a device.
-
----
 
 ## 0. Read First: Risks and Irreversible Steps
 

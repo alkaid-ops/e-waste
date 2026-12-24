@@ -9,41 +9,38 @@
 
 ## 一键工具（推荐）
 
-仓库提供一键脚本 [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py)，自动完成本教程第 3–7 节：
+### 前置条件（准备好之后只需一条命令）
 
-1. 原厂 Web 管理员登录（默认账号 `CMCCAdmin`，口令交互输入）
-2. 尝试从原厂 WLAN 页获取动态 Telnet 口令（WLAN KeyPassphrase + 管理员口令），并按需回退到 Web 设置的静态口令
-3. 开启 LAN Telnet → Telnet 登录 → `su` root
-4. 只读预检原厂 15-MTD 布局、`kernel0` 槽头和 `others` 的 `BootImageNum=1`
-5. 通过临时本机 HTTP 服务上传镜像并核对大小/SHA-256
-6. 写入槽 0 并从 NAND 回读校验 SHA-256
-7. 卸载并擦除尾部六分区，逐块校验全 `0xff`
-8. 仅修改 `others` 偏移 22 的单字节、回读校验、`sync` 并重启
+1. 主机用网线接到设备原厂 LAN 网口，设备供电稳定；主机若没有 `192.168.1.x/24` 地址也没关系，下一步用 `sudo` 运行时会自动临时添加 `192.168.1.132/24`（结束时自动删除）。
+2. 已做好并把**完整原厂分区备份**保存在主机离线位置（没有备份不要刷）。
+3. 把已验证的 6-MTD 槽镜像放到当前目录并命名 `sk-d743s-6mtd.uImage`（本仓库不分发二进制；也可用 `SK_IMAGE=/path/...` 或 `--image` 指定，支持已经按 128 KiB 对齐的 `sk-d743s-6mtd-pad.bin`）。
+4. 知道原厂 Web 管理员口令（默认账号 `CMCCAdmin`；如果忘了，先按 3.1 节在原厂恢复默认，务必已有完整备份）。
 
-前置条件：按第 2 节接好网线、配置主机静态 IP、已有完整原厂备份，并准备好镜像文件（本仓库不分发二进制）。
+### 一条命令
+
+在仓库根目录或任意目录（脚本会自动在当前目录、脚本目录及其父目录查找镜像）执行：
 
 ```bash
-# 先做镜像/槽头校验并查看计划，不接触设备
-python3 tools/flash-sk-d743s.py --image /path/sk-d743s-6mtd.uImage --dry-run
-
-# 真正刷写（交互输入原厂 Web 管理员口令；su 口令默认复用同一口令）
-python3 tools/flash-sk-d743s.py --image /path/sk-d743s-6mtd.uImage
+sudo python3 sk-d743s/tools/flash-sk-d743s.py
 ```
 
-常用参数：
+如果在 `e-waste` 仓库根目录，也可直接运行：
 
-- `--admin-user`（默认 `CMCCAdmin`）、`--admin-password`（或环境变量 `SK_ADMIN_PASSWORD`）
-- `--root-password`（或 `SK_ROOT_PASSWORD`；不提供时默认同管理员口令）
-- `--telnet-password`（或 `SK_TELNET_PASSWORD`；不提供时先尝试自动动态口令，再尝试自动设置的静态口令）
-- `--host-ip`（默认自动检测到原厂网段的路由源地址；不在原厂 `/24` 网段时会报错并提示）
-- `--yes`（跳过输入 `FLASH` 确认，适合非交互执行）
-- `--image-sha256` / `--allow-unknown-image`（仅在使用其它镜像时显式覆盖）
+```bash
+sudo ./sk-d743s/tools/flash-sk-d743s.py
+```
 
-工具会在写入前只读预检，全部校验通过才动 `others`；不写 `u-boot`、`kernel1`、`parameter_tags`、`wlan`、`usercfg`、`middleware`；不保存任何口令。管理员口令未知时，请先按 3.1 节完成原厂恢复默认（务必先有完整备份）。
+脚本自动完成：
 
-> 脚本封装的是下方教程中已实机验证的完整命令序列，首次使用建议先 `--dry-run` 并确保手上有可回退的原厂完整备份。
+- 自动查找并校验镜像槽头/CRC/SHA-256（默认必须是已知 6-MTD 镜像）
+- 自动临时添加主机 `192.168.1.x/24` 地址（结束后自动移除）
+- 登录原厂 Web（只需输入一次管理员口令，隐藏输入）→ 自动推导动态 Telnet 口令并尝试静态回退 → 开 LAN Telnet → Telnet 登录并 `su` root（`su` 口令默认同管理员口令）
+- 只读预检原厂 15-MTD 布局、`kernel0` 槽头和 `others` 的 `BootImageNum=1`
+- 打印计划并 5 秒倒计时（Ctrl+C 可在写 flash 前中止；`--yes` 跳过倒计时），随后自动上传并校验镜像、写槽 0 并回读校验、卸载/擦除尾部六分区并全 `0xff` 校验、仅改 `others` 偏移 22 单字节并回读校验、`sync` 重启
 
----
+可选参数/环境变量：`--dry-run`（只校验镜像，不接触设备）；`SK_ADMIN_PASSWORD`（免交互提供管理员口令）；`--root-password`/`SK_ROOT_PASSWORD`（`su` 口令不同时）；`--telnet-password`/`SK_TELNET_PASSWORD`（Telnet 口令特殊时）；`--image`/`SK_IMAGE`、`--host-ip`/`--iface`、`--yes`；完整见 `--help`。工具不保存口令，不写 `u-boot`、`kernel1`、`parameter_tags`、`wlan`、`usercfg`、`middleware`。
+
+> 脚本封装的是下方教程中已实机验证的命令序列；首次在其他设备上使用前建议先 `--dry-run` 并确认已有可回退原厂备份。
 
 ## 0. 先读：风险与不可逆点
 

@@ -250,7 +250,7 @@ sk-d743s-6mtd.uImage（6-MTD slot image）
 
 ## 刷机与恢复
 
-> 完整分步命令、校验值、PBX 配置恢复与排错见 **[FLASHING.zh-CN.md](FLASHING.zh-CN.md)**；也可使用一键脚本 [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py)（先 `--dry-run` 校验镜像）。
+> 完整分步命令、校验值、PBX 配置恢复与排错见 **[FLASHING.zh-CN.md](FLASHING.zh-CN.md)**；一键刷机脚本见 [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py)（前置条件 + 一条命令）。
 
 ### 原厂免拆升级路径（2026-12-24 实机验证）
 
