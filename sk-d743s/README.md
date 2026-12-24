@@ -1,0 +1,321 @@
+# Skyworth SK-D743S
+
+English · [简体中文](README.zh-CN.md)
+
+The Skyworth SK-D743S is a China Mobile GPON smart home gateway based on the ZXIC/Sanechips ZX279128S (dual ARMv7 Cortex-A9, soft-float). The stock firmware runs Linux 4.1.25+ (Buildroot 2017.05, software version `V1.1.0`) with a ZXIC/Skyworth bootheader + secondboot + U-Boot 2013.04 boot chain and a dual 32 MiB NAND kernel-slot layout (`kernel0`/`kernel1`).
+
+The device has been ported to **ImmortalWrt 25.12.2 (Linux 6.12.103)** and currently boots from NAND slot 0 (`kernel0`) with an OpenWrt self-contained initramfs slot image and a persistent UBI overlay. Routing/AP, dual-band Wi-Fi, 4-port Gigabit Ethernet (LAN1–3 plus LAN4 as WAN), USB xHCI, the RJ11 FXS port with Asterisk/PBX extension 2001 and persistent configuration work. The original stock `kernel1` (slot 1, `V1.1.0`) is left untouched as the recovery slot. **GPON/OMCI are not implemented or enabled; the optical uplink is not used and no laser/TX or OLT registration was performed.**
+
+> Local device secrets and per-unit data — stock backups, calibration, MAC/serial identity and SIP/PBX credentials — remain on the device and are not part of this repository.
+
+## Hardware
+
+| Specification | Description |
+| --- | --- |
+| Model | Skyworth SK-D743S |
+| SoC | ZXIC/Sanechips ZX279128S / dual ARMv7 Cortex-A9 @ 1000 MHz / no VFP/NEON (soft-float userspace) / GIC, PL310 L2C-310 256 KiB, ARM global timer 500 MHz |
+| DRAM | 512 MiB DDR4 (16-bit) at `0x40000000` |
+| SPI NAND | Winbond W25N02KV / 256 MiB SLC / 2 KiB page / 128 B OOB / 128 KiB erase block / on-die 8-bit ECC / 50 MHz SPI |
+| 2.4 GHz Wi-Fi | MediaTek MT7603EN on PCIe1 (`01:00.0`, PCI `14c3:7603`) / `mt7603e` (mt76) |
+| 5 GHz Wi-Fi | MediaTek MT7613BEN on PCIe0 (`00:00.0`, PCI `14c3:7663`, handled as MT7663) / `mt7615e` (mt76) |
+| Optical / GPON | ZX279128S GPON MAC/TM/NPP/PP/IDM and GN25L95 BOB at I2C `0x51` (no mainline driver; disabled) |
+| Ethernet | ZX279128S Ethernet switch/GMAC with 4 internal GEPHY ports (MDIO addresses 10–13), 4×GE RJ45 |
+| FXS SLIC | Silicon Labs Si3218x ProSLIC via ZX279128S SSP (`0x9a105000`) + TDM/PCM (`0x9a106000`), RJ11 port |
+| USB | DWC2 HS OTG (`0x09000000`) and DWC3/xHCI (`0x09100000`, USB 3.0 SuperSpeed); xHCI works, DWC2 does not probe |
+| CPU platform | `zte,zx279128s-smp` / DTS `compatible = "skyworth,sk-d743s", "zte,zx279128s"` |
+
+Stock software versions observed: Linux `4.1.25+` (Buildroot 2017.05), softversion `V1.1.0`, hardware version `V1.0`; U-Boot reports `2013.04-svn234745` while its product version string is `U-Boot 1.0.0 20221208151158`.
+
+## Interfaces
+
+| Interface | Description |
+| --- | --- |
+| Power | DC input (exact rating is not recorded in the port notes) |
+| Ethernet | 4×GE RJ45; LAN1–LAN3 are LAN, physical LAN4 is the WAN (DHCP client) in the default OpenWrt configuration |
+| Fiber | 1×GPON (GN25L95 BOB); no driver and not enabled, laser/TX off by policy (no GPON OLT registration performed) |
+| Phone | 1×RJ11 FXS |
+| USB | xHCI host (USB 3.0 SuperSpeed + HS root hubs); DWC2 HS OTG controller present but failing probe; external port count/usage not recorded as physically tested |
+| Wi-Fi | 2.4 GHz MT7603EN + 5 GHz MT7613BEN (MT7663), both APs bridged to `br-lan` by default |
+| Serial | UART0 at `0x94404000`, `ttyAMA0`, 115200 8N1, 3.3 V TTL; connector location/pinout is not documented in the port notes |
+| LEDs | Front panel: Power, PON registration, optical LOS, Wi-Fi (GPIO-driven) + LAN1, LAN2, LAN3, LAN4/WAN1 (hardware link-driven); three unpopulated LED footprints silkscreened `phone`/`USB1`/`USB2` |
+| Buttons | Only four unconfirmed input candidates (GPIO 49/62/15/21); roles and polarities not confirmed, no button nodes enabled |
+
+## LEDs and buttons
+
+The front panel has eight fitted LEDs plus three unpopulated LED footprints. GPIO mapping was confirmed on the real unit on 2026-12-24 by driving the GPIOs through sysfs and checking the panel (low = lit, matching stock initialization `gpio6=0`, others high).
+
+| Panel label | GPIO (bank/line) | Linux GPIO | Active level | Current status / OpenWrt behavior |
+| --- | --- | ---: | --- | --- |
+| Power | GPIO6 (bank0 line6) | 518 | Low | Confirmed lit; initial state on. Not yet in DTS |
+| PON registration | GPIO40 (bank2 line8) | 552 | Low | Confirmed; initial state off. Not yet in DTS |
+| Optical LOS | GPIO41 (bank2 line9) | 553 | Low | Confirmed; initial state off. Not yet in DTS |
+| Wi-Fi | GPIO53 (bank3 line5) | 565 | Low | Confirmed; initial state off. Not yet in DTS |
+| Unpopulated pad (`phone`/`USB1`/`USB2` silkscreen) | GPIO12 (bank0 line12) | 524 | Low (candidate) | No LED soldered; exact pad-to-GPIO pairing not confirmed |
+| Unpopulated pad (`phone`/`USB1`/`USB2` silkscreen) | GPIO55 (bank3 line7) | 567 | Low (candidate) | No LED soldered; exact pad-to-GPIO pairing not confirmed |
+| Unpopulated pad (`phone`/`USB1`/`USB2` silkscreen) | GPIO61 (bank3 line13) | 573 | Low (candidate) | No LED soldered; exact pad-to-GPIO pairing not confirmed |
+| LAN1, LAN2, LAN3, LAN4/WAN1 | Ethernet switch/PHY link hardware | — | Link-driven | Each lights when a cable is connected to the matching port (user-verified); WAN1 on with the active WAN link, LAN1–3 off while unlinked |
+
+LED notes:
+
+- **No LED nodes are currently defined in DTS**; `01_leds` has no SK-D743S entries. The 2026-12-24 test was manual, was reverted to the initial state (Power on; PON/LOS/Wi-Fi off), and all test GPIOs were unexported. A future `gpio-leds` node should enable only the four populated GPIO LEDs (GPIO6/40/41/53).
+- The three unpopulated footprints are labelled `phone`, `USB1` and `USB2`; because no LEDs are soldered, their one-to-one assignment to GPIO12/55/61 is not confirmed.
+- LAN LEDs are controlled by the Ethernet link hardware, not by these GPIOs.
+- **Buttons**: stock board data exposes four input/key candidates — GPIO62, GPIO15, GPIO21 and GPIO49 — but their roles, active levels and pull configuration are unconfirmed. No `gpio-keys` nodes are enabled, and the `gpio-zx279128s` driver does not implement GPIO interrupts yet (polling only).
+
+## Debug UART
+
+- **UART**: UART0 at `0x94404000`, ZTE PL011-compatible, `ttyAMA0`, GIC_SPI 11 (Linux IRQ 43).
+- **Parameters**: `115200 8N1`, 3.3 V TTL, no flow control. The host-side test setup used `/dev/ttyUSB0` at `115200 8N1`.
+- **Kernel console**: `console=ttyAMA0,115200n8 earlycon=zxuart,0x94404000 rdinit=/init` with `CONFIG_CMDLINE_FORCE=y`.
+- **Connector location/pinout**: not documented in the current port notes; verify TX/RX/GND with a meter before connecting.
+
+The UART carries the bootheader/secondboot/U-Boot output and the Linux console. The stock firmware briefly prints `skyworth login:` during early boot and disables serial login after startup. In U-Boot, sending a carriage return (0x0d) during the 1-second autoboot countdown stops the boot and enters the passwordless `=>` CLI. The printed `Hit 1 to upgrade software version` string is unwired in this U-Boot build; only CR is accepted.
+
+## Boot and image format
+
+- **Bootloader**: not replaced. `mtd1` (`u-boot`, 2 MiB at `0x0`) contains the ZXIC bootheader, secondboot and **U-Boot 2013.04-svn234745** (Dec 08 2022), a version block at `0x7a000`, and a single 128 KiB U-Boot environment at offset `0x180000` with no backup copy. Never erase or overwrite `mtd1`; a damaged bootloader requires an external SPI NAND programmer and a full backup.
+- **Slot selection**: U-Boot scans `kernel0` (`0x00200000`) and `kernel1` (`0x02200000`) in 128 KiB steps, validates the slot header magic and CRC32s, then reads `BootImageNum=0x0000000X` from the first 4 KiB of `others` (`mtd7`, `0x04200000`). Only `0` (slot 0) and `1` (slot 1) are accepted; missing/invalid values default to slot 0.
+- **Fallback behavior**: on a slot read error, bad magic, bad header CRC or bad uImage CRC, U-Boot retries the other slot once. There is **no bootcount/watchdog fallback**: if the kernel loads but panics or hangs, U-Boot does not switch slots and manual recovery through the serial prompt is required.
+- **Environment side effect**: when the selected slot/`BootImageNum` changes, U-Boot updates `versioninfo` and runs `saveenv`, erasing and rewriting the single `0x180000–0x19ffff` block. Keep stable power during the first slot switch; never rely on `/proc/skubootenv` to edit `versioninfo`.
+- **Stock upgrade tooling**: do not use stock `siupgrade switchver` for minimal slot switching — it also rewrites `OsgiPartion`/`PhappPartion` and tagparam files.
+
+### Kernel slot header (0x1e0) + Legacy uImage
+
+Both stock slots and OpenWrt slot images use the same wrapper:
+
+| Offset | Field | Value / meaning |
+| ---: | --- | --- |
+| `0x00–0x0f` | Magic | `99999999 44444444 55555555 aaaaaaaa` (4×LE32) |
+| `0x24–0x2b` | Version string | Stock `V1.0.0` / `V1.1.0`; OpenWrt images use `OWRT` |
+| `0x54` | Total slot length | `0x1e0 + uImage length` |
+| `0x58` | uImage length | Includes the 0x40-byte Legacy uImage header |
+| `0x5c` | uImage offset | `0x1e0` |
+| `0x60` | uImage CRC32 | CRC32 over the complete uImage (header + payload), LE |
+| `0x64` | Status | `0` (non-zero makes U-Boot report slot status 8) |
+| `0x68` | Duplicate total length | Same as `0x54` |
+| `0x118` | Slot header CRC32 | CRC32 over header bytes `0x14..0x117` (260 bytes), LE |
+| `0x11c–0x12b` | Timestamp | 14 ASCII digits `YYYYMMDDHHMMSS`, NUL-padded |
+| `0x12c` | Flag source | `0` |
+| `0x130` / `0x134` | Flag source | `0xffffffff` / `0xffffffff` → U-Boot flags `0x83` |
+| `0x138` | Template field | `0x10000000` (stock template; preserved) |
+
+- The uImage at `+0x1e0` is a standard Legacy uImage (`os=Linux`, `arch=ARM`, `type=Kernel`, `comp=none`). Normal slots use Load/Entry `0x40008000`; the OpenWrt initramfs RAM-boot image uses **`0x48008000`** because loading at `0x40008000` would overwrite U-Boot network buffers around `0x41000000`/`0x41800000`. The working boot path copies the uImage to `0x48008000`.
+- `target/linux/sanechips/image/sk_slot.py` implements `pack`, `check`, `info`, `others-get` and `others-set`. For OpenWrt it generates the `OWRT` header from the stock `kernel1` template; the regenerated stock `V1.1.0` header matches `mtd6.bin[0:0x1e0]` byte-for-byte, and `others-set` changes only the 8 hex digits of `BootImageNum`.
+- Current image size limit is **16 MiB** for `kernel0`: the former 32 MiB slot 0 is split on the Linux side into 16 MiB `kernel0` (slot header + initramfs uImage) and 16 MiB `kernel0_data` (UBI persistent overlay). Stock U-Boot still scans the raw `0x200000` area and ignores the split.
+
+### Stock partitions (15 Linux MTDs, all erase blocks 128 KiB)
+
+| MTD | Name | Offset | Size | Notes |
+| ---: | --- | ---: | ---: | --- |
+| mtd0 | `whole flash` | `0x00000000` | 256 MiB | Read-only linear view across the full NAND (not described in the OpenWrt DTS) |
+| mtd1 | `u-boot` | `0x00000000` | 2 MiB | bootheader + secondboot + U-Boot + version block + env; **never touch** |
+| mtd3 | `kernel0` | `0x00200000` | 32 MiB | Stock `V1.0.0`, originally inactive; now overwritten by OpenWrt (front 16 MiB) + `kernel0_data` |
+| mtd6 | `kernel1` | `0x02200000` | 32 MiB | Stock `V1.1.0`, original active slot; preserved untouched as recovery |
+| mtd7 | `others` | `0x04200000` | 6 MiB | ASCII parameters (`BootImageNum`, `OsgiPartion`, …); no CRC/signature |
+| mtd2 | `parameter tags` | `0x04800000` | 4 MiB | Per-unit parameters including factory MAC at `0x3c18b2`; preserved read-only in OpenWrt |
+| mtd5 | `usercfg` | `0x04c00000` | 8 MiB | Stock JFFS2 config (device-specific; not in the repo) |
+| mtd4 | `middleware` | `0x05400000` | 4 MiB | Stock middleware JFFS2 |
+| mtd8 | `wlan` | `0x05800000` | 4 MiB | Stock JFFS2 Wi-Fi calibration: `MT7603E.bin` (512 B), `MT7613E_EEPROM.bin` (1536 B) |
+| mtd9 | `phoneapp` | `0x05c00000` | 2 MiB | Stock application slot |
+| mtd13 | `phoneapp1` | `0x05e00000` | 2 MiB | Stock upgrade module |
+| mtd10 | `osgi` | `0x06000000` | 30 MiB | Stock OSGi slot |
+| mtd12 | `osgi1` | `0x07e00000` | 30 MiB | Stock OSGi slot |
+| mtd11 | `plugin_data` | `0x09c00000` | 96 MiB | Stock data/plugin JFFS2 (device-specific; not in the repo) |
+| mtd14 | `awifi` | `0x0fc00000` | 4 MiB | Stock awifi partition |
+
+A full read-only backup (two full 256 MiB data dumps, a 285,212,672-byte OOB-inclusive raw dump and 14 per-partition dumps) was taken before any flash write and is kept private with the device's credentials.
+
+### OpenWrt layout (current, 15 Linux MTDs)
+
+| MTD | Name | Offset | Size | Notes |
+| ---: | --- | ---: | ---: | --- |
+| mtd0 | `u-boot` | `0x00000000` | 2 MiB | Stock bootloader, read-only |
+| mtd1 | `kernel0` | `0x00200000` | 16 MiB | OpenWrt slot image (0x1e0 header + initramfs uImage, currently 12,702,272 B) |
+| mtd2 | `kernel0_data` | `0x01200000` | 16 MiB | UBI partition; `rootfs_data` volume mounted at `/overlay` |
+| mtd3 | `kernel1` | `0x02200000` | 32 MiB | Stock `V1.1.0` recovery slot, untouched (SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`) |
+| mtd4 | `others` | `0x04200000` | 6 MiB | `BootImageNum=0x00000000`; only the first 128 KiB block is rewritten when switching slots |
+| mtd5 | `parameter_tags` | `0x04800000` | 4 MiB | Factory MAC base at `0x3c18b2` (LAN) and base+1 (WAN) via `nvmem-layout`/`mac-base`; read-only |
+| mtd6 | `usercfg` | `0x04c00000` | 8 MiB | Stock config preserved |
+| mtd7 | `middleware` | `0x05400000` | 4 MiB | Stock middleware preserved |
+| mtd8 | `wlan` | `0x05800000` | 4 MiB | Wi-Fi calibration source, mounted read-only on demand by the firmware hotplug helper |
+| mtd9 | `phoneapp` | `0x05c00000` | 2 MiB | Stock phoneapp preserved |
+| mtd10 | `phoneapp1` | `0x05e00000` | 2 MiB | Stock upgrade module preserved |
+| mtd11 | `osgi` | `0x06000000` | 30 MiB | Stock OSGi preserved |
+| mtd12 | `osgi1` | `0x07e00000` | 30 MiB | Stock OSGi preserved |
+| mtd13 | `plugin_data` | `0x09c00000` | 96 MiB | Stock plugin data preserved |
+| mtd14 | `awifi` | `0x0fc00000` | 4 MiB | Stock awifi preserved |
+
+On first boot with a blank `kernel0_data` partition, `/lib/preinit/81_sk_overlay` runs `ubiformat`, attaches UBI, creates the `rootfs_data` volume and mounts it through `mount_root`. Untouched non-blank, non-UBI data makes it refuse to write and stay RAM-only. The verified result is `/dev/ubi0_0` mounted at `/overlay` (`overlayfs:/overlay /`), with the volume about 10.1 MiB (8 MiB filesystem, ~7 MiB free); a file written under `/etc` persisted across a reboot. The preinit hook also creates device nodes manually because `/dev` is a tmpfs at that stage.
+
+## OpenWrt / ImmortalWrt support
+
+The validated platform is **ImmortalWrt 25.12.2 (`r38135-0c4cd0f9920a`), Linux 6.12.103**, target `sanechips/generic`, device profile `skyworth_sk-d743s`, DTS `zx279128s-skyworth-sk-d743s.dts`, with `compatible = "skyworth,sk-d743s", "zte,zx279128s"`. The target uses `CPU_TYPE:=cortex-a9`, no FPU feature and `CONFIG_SOFT_FLOAT=y` (CPU has no VFP/NEON).
+
+| Repository / branch | Kernel | Status |
+| --- | --- | --- |
+| [alkaid-ops/immortalwrt](https://github.com/alkaid-ops/immortalwrt) fork; local branch `sk-d743s-port` (`/home/hsy/project/nas/op/sk-d743s-port`) | 6.12.103 | Built and validated on this unit (currently running) |
+
+Port commit history on `sk-d743s-port` (above base ImmortalWrt `v25.12.2`, commit `4fc16f2`):
+
+| Commit | Purpose |
+| --- | --- |
+| `0f6c455` | Add ZX279128S target and SK-D743S skeleton |
+| `e282563` | Integrate slot image, REA fixes and guarded A/B update |
+| `de530a6` | Fix early timer panic and ZX PL011 console |
+| `5fb1c4e` | Enable devtmpfs |
+| `424faf4` | Enable network, WAN access and UBI overlay |
+| `af996c1` | Add FXS TDM/Si3218x driver and Asterisk VoIP |
+| `e3304ae` | Register FXS gateway to PBX extension 2001 (current) |
+
+A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot packer and guarded A/B sysupgrade logic; it was integrated into `sk-d743s-port`.
+
+### Drivers
+
+| Component | Chip / hardware | Driver | Status |
+| --- | --- | --- | --- |
+| CPU / SMP / GIC / L2C / timer | 2× Cortex-A9 (no VFP/NEON), PL310 256 KiB | ZX279128S platform/SMP (PR #25469 backport), soft-float | ✅ 2 CPUs up, L2C and global timer work |
+| UART console | ZX279128S UART0 @ `0x94404000` | ZTE PL011 `vendor_zte` + patches 001/029/030/031 | ✅ `earlycon` and `ttyAMA0` work |
+| Clock / reset / reboot | topcrm, crm2, lsp0crpm, lsp1crpm | `clk-zx279128s`, `syscon-reboot` | ✅ |
+| GPIO / pinctrl | 6 GPIO banks, pinctrl-single | `gpio-zx279128s`, `pinctrl-single` | ✅ GPIOs work; GPIO interrupts not implemented |
+| SPI NAND | Winbond W25N02KV 256 MiB | `spi-zx` + `spi-nand` + UBI/UBIFS | ✅ 15 MTD partitions; persistent UBI overlay |
+| PCIe | 2 DWC root ports (PCIe0/1) | `pcie-zx279128s` + `phy-zx279128s-pcie` | ✅ Both links up; independent active-low reset GPIO52/54 |
+| 2.4 GHz Wi-Fi | MT7603EN (`14c3:7603`) | `mt7603e` / mt76 + EEPROM fallback | ✅ AP up, stock calibration loaded |
+| 5 GHz Wi-Fi | MT7613BEN as MT7663 (`14c3:7663`) | `mt7615e` / mt76 + MT7663 AP firmware | ✅ AP up, stock calibration loaded |
+| Ethernet / switch | ZX279128S switch + 4 internal GEPHY | `zx279128s-eth` (phylink/switchdev) + `mdio-zx279128s` | ✅ LAN1–3 + WAN (LAN4), 1 Gbps link and DHCP |
+| USB xHCI | DWC3/xHCI @ `0x09100000` | `dwc3-of-simple` (patch 025) + `xhci-plat` | ✅ Root hubs register (USB 3.0 SuperSpeed); physical device test not recorded |
+| USB DWC2 | HS OTG @ `0x09000000` | `dwc2` | ⬜ Probe fails: `Bad value for GSNPSID: 0x00000000` |
+| FXS | Si3218x ProSLIC + ZX279128S SSP/TDM | `kmod-sk-fxs` (`package/kernel/sk-fxs`) | ✅ Line/voice/FXS works |
+| VoIP userspace | — | Asterisk 23.1.0 + `asterisk-chan-en75xx` + `sk-d743s-voip` | ✅ Local tests and PBX extension 2001 work |
+| 2.4/5 GHz calibration | Stock `wlan` JFFS2 files | `11-mt76-caldata` + mt76 patch 102 + mt76 patch 101 | ✅ `MT7603E.bin`/`MT7613E_EEPROM.bin` extracted read-only; stock BSSIDs preserved |
+| GPON MAC / TM / NPP / PP / IDM | ZX279128S GPON block | None | ⬜ Disabled placeholders only |
+| Optical BOB | GN25L95 @ I2C `0x51` | None (I2C controller driver also missing) | ⬜ Not implemented; laser/TX not enabled |
+| OMCI | — | None | ⬜ Not implemented |
+| LEDs | GPIO (4 fitted LEDs + 3 pads) | gpio-leds package present; no board nodes | 🟡 Mapping confirmed 2026-12-24; not yet in DTS/persistent triggers |
+| Buttons | 4 input candidates | No board nodes; gpio-keys-polled not wired | ⬜ Roles/polarities unconfirmed |
+| I2C / temperature / watchdog | ZX279128S I2C, temp sensor, WDT | None (syscon-reboot used; WDT disabled) | ⬜ Disabled placeholders |
+| sysupgrade | — | `platform.sh` SK-D743S guards + `sk_slot.py` | 🟡 Guarded updater implemented; locked off by default; layout check verified on device, guarded write path not enabled |
+
+### Key board-level fixes
+
+- **ARM global timer panic**: `CONFIG_ARM_GT_INITIAL_PRESCALER_VAL=0` caused a `udf` divide-by-zero panic in `time_init` (`global_timer_of_register`). Fixed by setting it to `1` (`de530a6`).
+- **ZX PL011 console silence**: after `printk: legacy console [ttyAMA0] enabled`, `pl011_console_write()` disabled the ZX UART working clock and output stopped. Patch 031 keeps the `vendor_zte` console clock enabled (one `clk_enable()` in setup, no per-write toggling), patch 030 adds TX wait timeouts, and patch 029 adds `earlycon=zxuart,0x94404000`; `CONFIG_CMDLINE_FORCE=y` sets the console/`rdinit=/init` cmdline.
+- **devtmpfs required**: `CONFIG_DEVTMPFS=y` and `CONFIG_DEVTMPFS_MOUNT=y` are forced in the target config and build config (`5fb1c4e`); boot and ubusd require it.
+- **Rootfs permissions**: keep tracked files at 0644/0755 (umask 0022). A 0066 umask checkout produced 0600 `/etc/passwd`/`/etc/group`, making `ubusd` fail and stalling procd at `- ubus -`.
+- **PCIe reset model**: stock `wifi_pcie_reset()` uses independent active-low pulses on GPIO52 (`gpio3` line4) for PCIe0/MT7613 and GPIO54 (`gpio3` line6) for PCIe1/MT7603, with no separate enable line. The DWC driver was adapted from the H3600 shared reset+enable model to per-controller reset GPIOs.
+- **L2C/PCIe deadlock**: `CONFIG_CACHE_L2X0_IO_LOCK=y` plus mt76 patch 101 serialize PCIe register reads with outer-cache maintenance to avoid ZX279128S L2C-310 deadlocks.
+- **Wi-Fi calibration**: the stock `wlan` JFFS2 partition holds `MT7603E.bin` (512 B, magic `0376`) and `MT7613E_EEPROM.bin` (1536 B, magic `6376`). The firmware hotplug helper `11-mt76-caldata` mounts `wlan` read-only and extracts them to `/lib/firmware/mediatek/mt7603_eeprom.bin` and `mt7663_eeprom.bin`; mt76 patch 102 provides a `request_firmware()` fallback when no valid DT EEPROM is present. Both radios come up with the stock calibration and BSSID.
+- **USB xHCI glue**: 6.12 has no `dwc3-generic-plat`; patch 025 adds `zte,zx279128s-dwc3` to `dwc3-of-simple`, with a vendor-style parent/child DTS node and topcrm clocks/resets.
+- **Ethernet MAC and WAN role**: factory base MAC is read from `parameter_tags` offset `0x3c18b2` via `nvmem-layout`/`mac-base`; LAN uses base, WAN uses base+1. Port 3 (physical LAN4) is configured as WAN with DHCP; `02_network` sets `lan1 lan2 lan3` + `wan`.
+- **WAN management**: `99-sk-wan-access` opens the firewall WAN zone input, removes the dropbear LAN-only bind, and sets `uhttpd` `rfc1918_filter=0`; HTTP/LuCI and SSH were verified reachable via the WAN address. This is intentional for lab management — restrict it and set a root password for deployment.
+- **Persistent overlay**: `/lib/preinit/81_sk_overlay` formats a blank `kernel0_data` (16 MiB) as UBI, attaches it, creates `rootfs_data`, creates the required `/dev` nodes and hands off to `mount_root`; existing UBI volumes are reused without reformatting.
+- **FXS PCM calibration**: `ProSLIC_PCMTimeSlotSetup(ch, 1, 1)` (1 PCLK skew after the TDM frame start) is required for correct 16-bit linear PCM; TDM timeslot words are big-endian and the driver swaps them to little-endian signed 16-bit mono at 8 kHz in 10 ms frames. Digital loopback matched samples exactly with zero overruns/underruns/DMA errors.
+- **FXS boot race**: `sk-d743s-voip.init` waits for `/dev/en75xx-fxs0`, fixes permissions `root:asterisk 0660`, starts Asterisk and retries `module load chan_en75xx.so` until `en75xx show lines` responds.
+
+### Peripheral status
+
+- ✅ Works
+- 🟡 Partial / limited validation
+- ⬜ Not implemented / disabled
+
+| Peripheral | Status | Notes |
+| --- | --- | --- |
+| CPU / 512 MiB DDR4 | ✅ | Dual Cortex-A9 SMP, soft-float userspace, L2C and global timer work |
+| SPI NAND / MTD / UBI | ✅ | W25N02KV, 15 MTD partitions, UBIFS overlay persists across reboot |
+| 4×GE ports | ✅ | LAN1–3 + LAN4/WAN, 1 Gbps full duplex, WAN DHCP, stable MAC |
+| 2.4 GHz Wi-Fi | ✅ | MT7603E AP on `br-lan`, stock calibration from `wlan`, default open SSID `ImmortalWrt` |
+| 5 GHz Wi-Fi | ✅ | MT7613BEN/MT7663 AP on `br-lan`, stock calibration, default open SSID `ImmortalWrt` |
+| LAN LEDs | ✅ | Hardware link-driven; user verified each of LAN1–LAN4/WAN1 lights when connected |
+| GPIO LEDs | 🟡 | GPIO6/40/41/53 mapping confirmed and tested manually; not yet in DTS |
+| LED trigger config | ⬜ | No `gpio-leds` or UCI LED triggers defined yet; 3 pads unused |
+| Buttons | ⬜ | Four input candidates (GPIO49/62/15/21) unconfirmed; no key nodes |
+| USB xHCI | ✅ | Host controller and root hubs (USB 3.0 SuperSpeed/HS) register; no physical device test recorded |
+| USB DWC2 | ⬜ | Probe fails with `Bad value for GSNPSID: 0x00000000` |
+| FXS phone port | ✅ | Si3218x ProSLIC initialized (`ProSLIC_Init ret=0`, VBAT ~58.6–58.7 V), `/dev/en75xx-fxs0` idle/ring transitions, zero DMA errors; user confirmed the physical analog handset test passed |
+| Asterisk / VoIP | ✅ | Local 600 Echo, 601/700 routes, SIP PBX extension 2001 Registered; inbound/outbound signaling and 150/150 packet Echo RTP verified |
+| LuCI / uhttpd / SSH | ✅ | HTTP/LuCI login page and SSH reachable over WAN; root password is empty by default |
+| Persistent overlay (`/overlay`) | ✅ | `kernel0_data` UBI `rootfs_data`, auto-created on first boot, writes survive reboot |
+| sysupgrade | 🟡 | Guarded updater implemented (`allow-sysupgrade`, stock `kernel1` protection); disabled by default and not exercised on hardware |
+| GPON optical / BOB | ⬜ | GN25L95 at I2C `0x51` has no driver; I2C controller driver absent |
+| GPON MAC / uplink | ⬜ | No GPON MAC/TM/NPP/PP/IDM driver; optical uplink not enabled |
+| OMCI | ⬜ | Not implemented; no POTS UNI creation |
+| Temperature / watchdog / I2C | ⬜ | Nodes kept disabled; `syscon-reboot` used for reset; no hardware watchdog |
+
+### Firmware artifacts (2026-12-23, ImmortalWrt 25.12.2)
+
+```text
+immortalwrt-sanechips-generic-skyworth_sk-d743s-initramfs.uImage
+  12,702,272 B  sha256 eb8fb186ed0c21ff4708bc81c9ebf50e9092e8aa40472740375995e4c6a47739
+immortalwrt-sanechips-generic-skyworth_sk-d743s-squashfs-sysupgrade.bin
+  22,876,441 B  sha256 627d568a397db04cf31dde8557a9e51aa410738eb4978b65fadbecbf6e72769d
+```
+
+- `sk_slot.py check` on the initramfs image: `OK: version=OWRT timestamp=20260906080336 total=0xc1d240 uimage=0xc1d060 uimage_crc=0xd5ae76c4 header_crc=0x2fe6e6f3 load/entry=0x48008000`.
+- `mtd write` of this image to `kernel0` and `mtd verify` passed on the unit (`Success`, MD5 `6176427541337293397e033080cd5953`), and the device booted from slot 0 after reboot.
+- The `squashfs-sysupgrade.bin` tar contains `sysupgrade-skyworth_sk-d743s/{CONTROL,kernel,root}`. Its `kernel` member is byte-identical to the standalone initramfs slot image; the squashfs `root` member is carried but not mounted by the stock U-Boot boot path (persistence comes from the `kernel0_data` UBI overlay).
+- Stock `kernel1` remained byte-identical throughout (`/dev/mtd3` SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`); `others` is `BootImageNum=0x00000000`.
+
+## Flashing and recovery
+
+### Stock-to-custom lossless upgrade path
+
+A lossless/zero-disassembly upgrade path from the stock firmware (for example through the stock Web UI) is **still under investigation and has not been documented or validated yet** (the local `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` research note is pending). Do not assume the stock Web upgrade accepts an OpenWrt image or that `siupgrade` can be used safely. The only confirmed installation route is the UART/U-Boot/TFTP path below.
+
+### Verified installation flow (slot 0)
+
+1. Connect the UART (`115200 8N1`), power-cycle, and send **CR** during the 1-second U-Boot countdown to enter the passwordless `=>` prompt. On the `stock` U-Boot, leave `env` unchanged in RAM only:
+   - `setenv ipaddr <device-ip>`, `setenv serverip <tftp-server-ip>`, `setenv netmask 255.255.255.0` (do **not** `saveenv()`).
+2. Load the slot image into RAM over TFTP and boot it without writing flash:
+   - `tftp 0x44000000 immortalwrt-sanechips-generic-skyworth_sk-d743s-initramfs.uImage`
+   - `bootm 0x440001e0`
+   This RAM-boot path was validated with the final image and with the stock `kernel1` slot image.
+3. From the running Linux environment (RAM-booted OpenWrt initramfs), verify the image and keep a full stock backup available. Confirm `kernel1` (`/dev/mtd3`) still matches the stock hash.
+4. Write the verified slot image to the inactive slot 0:
+   - `mtd write <image> kernel0`
+   - `mtd verify` must succeed (current image MD5 `6176427541337293397e033080cd5953`).
+5. Update **only the first 128 KiB block of `others`**, changing the 8 hex digits of `BootImageNum=0x00000001` to `0x00000000` while preserving every other byte; write that block to `others` and read it back. Do not use stock `siupgrade switchver` and do not touch `u-boot`, `kernel1`, `parameter_tags`, `wlan` or other calibration/config partitions.
+6. Reboot. U-Boot selects slot 0. The first switch triggers an automatic `saveenv` into the single 128 KiB env block at `mtd1+0x180000`; ensure stable power. On first boot, `/lib/preinit/81_sk_overlay` formats blank `kernel0_data` as UBI and mounts `/overlay`.
+
+### Guarded sysupgrade (implemented but disabled)
+
+`target/linux/sanechips/base-files/lib/upgrade/platform.sh` implements SK-D743S guard logic: MTD layout check (`kernel0`, `kernel0_data`, `kernel1`, `others`), slot header/uImage CRC validation, mirroring U-Boot's active-slot/fallback selection, writing only the inactive slot, full read-back validation, and finally updating only the `BootImageNum` value in the first 128 KiB block of `others`.
+
+- Flashing is **locked off by default**: without `/etc/sk-d743s/allow-sysupgrade`, `platform_check_image` returns `74` (cannot be forced with `-F`) and `platform_do_upgrade` refuses without writing flash.
+- Overwriting the stock `kernel1` fallback slot additionally requires `/etc/sk-d743s/allow-overwrite-stock`; otherwise it is refused even when `allow-sysupgrade` exists.
+- The layout guard was tested on the device (`LAYOUT_OK`), but the guarded write/switch path has **not been enabled or exercised end-to-end on hardware**. Current slot 0 updates were performed with the manual `mtd` flow above.
+- Even with guards enabled, there is no bootcount/panic fallback; bad magic/CRC causes U-Boot to retry the other slot once, but a hung/panicking kernel requires serial recovery.
+
+### Recovery
+
+- **Enter U-Boot CLI**: serial 115200 8N1, send CR within the 1-second countdown. There is no password.
+- **RAM-boot without writing flash**: `tftp 0x44000000 <slot-image-or-slot1-image>` then `bootm 0x440001e0` (slot images carry their own `+0x1e0` uImage). The stock `kernel1` slot can also be loaded to RAM and booted for recovery; `help mtddebug` and a read-only `mtddebug read other` were verified in the U-Boot CLI (write syntax was not exercised).
+- **Return to stock slot 1**: write back the first 128 KiB block of `others` with `BootImageNum=0x00000001` (from the offline backup, or generated with `sk_slot.py others-set`), or restore the original `others` partition, then reset. The stock `kernel1` partition is still intact.
+- **Safety limits**: `mtd1`/bootloader is never written by this port and must not be erased (corruption requires an external SPI NAND programmer and the offline backup). The U-Boot environment is a single 128 KiB block with no backup; avoid power loss during the first `saveenv` and keep `mtd1` backed up. Do not use `nand scrub`; avoid stock upgrade commands with side effects (`siupgrade switchver`, `fw_flashing`).
+
+## Issues and unimplemented features
+
+- **GPON / OMCI / laser**: the ZX279128S GPON MAC/TM/NPP/PP/IDM, OMCI and GN25L95 BOB (I2C `0x51`, no I2C driver either) are not implemented. GPON is disabled by policy, the optical uplink is not used, and no laser/TX arm or OLT registration was performed. The gateway currently routes through LAN4-as-WAN only.
+- **Stock-to-custom lossless upgrade**: not yet researched/validated; the pending research must not be treated as a usable flashing method.
+- **USB DWC2**: probe fails with `Bad value for GSNPSID: 0x00000000` (clock/reset/PHY investigation pending). xHCI root hubs register, but no USB peripheral/U-disk test is recorded.
+- **LEDs not persisted**: the GPIO mapping is confirmed (2026-12-24), but no `gpio-leds` node or default trigger configuration exists in DTS/board.d yet. Only GPIO6/40/41/53 are fitted LEDs; the `phone`/`USB1`/`USB2` pads are unpopulated and their exact GPIO pairing is unknown.
+- **Buttons**: four input GPIO candidates (49/62/15/21) are unconfirmed in role/polarity; the GPIO driver supports no interrupts, so any future key support must be polled.
+- **Guarded sysupgrade disabled**: `/etc/sk-d743s/allow-sysupgrade` is absent by default; stock `kernel1` overwrite also requires `/etc/sk-d743s/allow-overwrite-stock`. No two-slot OpenWrt A/B or bootcount/health fallback exists; kernel hang/panic recovery remains manual via UART.
+- **Security defaults**: root password is empty (OpenWrt default) and the default Wi-Fi APs (`ImmortalWrt`) are open. `99-sk-wan-access` intentionally exposes SSH/LuCI on the WAN interface. Set a root password, enable WPA2/3 and restrict WAN management before deployment.
+- **VoIP/PBX credentials**: real PBX credentials are device-local in `/etc/asterisk/pjsip-credentials.conf` (`root:asterisk 0640`, included by `/etc/asterisk/pjsip.conf`), preserved by `keep.d`; the repository package ships only a placeholder file and must never contain real credentials. The local softphone endpoint 1001 and PBX extension 2001 exist; change default local credentials and configure any external SIP trunk separately. The PBX's `*43` feature returned an immediate `BYE` (cause 16) during testing, so sustained PBX echo media was not validated; registration, Digest auth, outbound INVITE/ACK, inbound `2001` ringing, local 600 Echo RTP (150/150 matched) and the user's real-handset FXS test passed.
+- **Other unimplemented peripherals**: I2C controllers, temperature sensor and watchdog remain disabled/absent; `syscon-reboot` handles reboot.
+- **Per-unit data**: MAC/serial (`parameter_tags`, `ri` if present elsewhere), Wi-Fi calibration (`wlan`), stock config (`usercfg`, `plugin_data`) and all SIP credentials are device-specific. Backups, firmware binaries and credentials must stay out of this public repository.
+
+## References
+
+- Local project documentation (workspace, outside this repository):
+  - `port-sk-d743s/BACKUP-AND-IMAGE.md` — stock boot log analysis, MTD layout, backup and installation design
+  - `port-sk-d743s/DRIVERS.md` — ZX279128S driver bring-up, DTS and kernel config notes
+  - `port-sk-d743s/SLOT-B-PRELIM.md` — initial slot header/U-Boot evidence
+  - `port-sk-d743s/SLOT-B-SAFE-BOOT.md` — slot format, safe A/B analysis and recovery
+  - `port-sk-d743s/rea/REA-FINDINGS.md`, `port-sk-d743s/rea/CONSOLE-REA.md` — reverse-engineering evidence and console fix analysis
+  - `port-sk-d743s/PORT-PLAN.md` — porting log, including network/UBI overlay, FXS/PBX extension 2001 and the 2026-12-24 LED confirmation
+  - `sk-d743s-port` — current build tree (`sk-d743s-port` branch, commits through `e3304ae`); `sk-d743s-slotb` — prototype branch (`1b4e3d7`)
+- [alkaid-ops/immortalwrt](https://github.com/alkaid-ops/immortalwrt) — ImmortalWrt fork base
+- [OpenWrt PR #25469 — ZTE ZX279128S target and drivers](https://github.com/openwrt/openwrt/pull/25469) — ZX279128S platform/clock/GPIO/PCIe/SPI/Ethernet reference
+- [Zlion-Y/zte-e2631-openwrt](https://github.com/Zlion-Y/zte-e2631-openwrt) — same-SoC reference port and 6.12 backport notes
+- [Zlion-Y/e2631-mainline-zx279128s](https://github.com/Zlion-Y/e2631-mainline-zx279128s) — same-SoC mainline bring-up reference
+- [Sirherobrine23/airoha_voip](https://github.com/Sirherobrine23/airoha_voip) — `en75xx_voice` UAPI/character-device core reused by `kmod-sk-fxs`
