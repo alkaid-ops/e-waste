@@ -101,7 +101,7 @@ Both stock slots and OpenWrt slot images use the same wrapper:
 
 - The uImage at `+0x1e0` is a standard Legacy uImage (`os=Linux`, `arch=ARM`, `type=Kernel`, `comp=none`). Normal slots use Load/Entry `0x40008000`; the OpenWrt initramfs RAM-boot image uses **`0x48008000`** because loading at `0x40008000` would overwrite U-Boot network buffers around `0x41000000`/`0x41800000`. The working boot path copies the uImage to `0x48008000`.
 - `target/linux/sanechips/image/sk_slot.py` implements `pack`, `check`, `info`, `others-get` and `others-set`. For OpenWrt it generates the `OWRT` header from the stock `kernel1` template; the regenerated stock `V1.1.0` header matches `mtd6.bin[0:0x1e0]` byte-for-byte, and `others-set` changes only the 8 hex digits of `BootImageNum`.
-- The OpenWrt-only 6-MTD layout merges the former 32 MiB `kernel0` and 32 MiB `kernel1` into one 64 MiB `kernel` partition; U-Boot still scans raw slot 0 (`0x00200000`) and slot 1 (`0x02200000`) at their fixed offsets and reads the slot 0 image from `+0x1e0` at the partition front. The slot image must stay within the raw 32 MiB slot 0 envelope (currently 12,699,740 B for the 6-MTD image) so it does not overwrite the stock `kernel1` bytes at `kernel+0x2000000`.
+- The OpenWrt-only 6-MTD layout merges the former 32 MiB `kernel0` and 32 MiB `kernel1` into one 64 MiB `kernel` partition; U-Boot still scans raw slot 0 (`0x00200000`) and slot 1 (`0x02200000`) at their fixed offsets and reads the slot 0 image from `+0x1e0` at the partition front. The slot image must stay within 32 MiB (currently 12,699,740 B for the 6-MTD image) so it does not overwrite the preserved stock slot 1 raw bytes at `kernel+0x2000000` (called `kernel1` only in the stock layout; 6-MTD has no separate `kernel1` partition).
 
 ### Stock partitions (15 Linux MTDs, all erase blocks 128 KiB)
 
@@ -138,7 +138,8 @@ A full read-only backup (two full 256 MiB data dumps, a 285,212,672-byte OOB-inc
 
 - The former `phoneapp`/`phoneapp1`/`osgi`/`osgi1`/`plugin_data`/`awifi` (164 MiB total) were erased and merged into the `rootfs_data` UBI partition; full stock backups remain in local private storage.
 - The former `usercfg`+`middleware` region `0x04c00000..0x05800000` (12 MiB) is an unmapped gap: no partition is defined, Linux cannot see it, and it is not actively erased.
-- A 6-MTD image must stay within the raw 32 MiB slot 0 envelope (≤32 MiB); otherwise it overwrites the stock `kernel1` bytes at `kernel+0x2000000`.
+- 6-MTD OpenWrt has **no separate `kernel1` partition**: there is only the 64 MiB `kernel` partition, and the current custom firmware slot image occupies only its front ~12.7 MiB; `kernel+0x2000000` holds only preserved raw bytes from stock slot 1 (not used by the running firmware and not a Linux MTD).
+- The slot image must stay within 32 MiB; otherwise it would overwrite the preserved stock slot 1 bytes at `kernel+0x2000000`. Normal flashing/updates only cover the valid image range at the front of `kernel`.
 - On first boot with `rootfs_data` starting empty (all `0xff`), `/lib/preinit/81_sk_overlay` runs `ubiformat`, attaches UBI, creates the `rootfs_data` volume and mounts it through `mount_root`. Untouched non-blank, non-UBI data (no `UBI#` magic) makes it refuse to write and stay RAM-only, so stock tail partitions must be erased before upgrading from stock. Verified result: `/dev/ubi0_0` mounted at `/overlay` (`overlayfs:/overlay /`), 153.5 MiB volume and 139.9 MiB UBIFS overlay (135.1 MiB free); files written under `/etc` persist across reboot. The preinit hook creates UBI device nodes manually because `/dev` is a tmpfs at that stage.
 
 ## OpenWrt / ImmortalWrt support
@@ -263,7 +264,7 @@ Upgrading from the stock firmware to 6-MTD OpenWrt has been validated end-to-end
 5. Read the first 128 KiB of `others`, change **only** the `BootImageNum` byte at offset 22 from `'1'` to `'0'`, write the block back, verify it, then `sync; reboot`.
 6. U-Boot loads 6-MTD OpenWrt from slot 0 and runs one automatic `saveenv` into the single 128 KiB env block at `mtd1+0x180000`. The first boot formats `rootfs_data` as UBI/UBIFS; to keep existing OpenWrt configuration/PBX credentials, restore the old overlay's configs, credentials and firmware files into the new `/overlay` and reboot.
 
-This path only writes the `kernel0` slot (front ~12.7 MiB of `kernel`), the first block of `others`, and the stock tail application partitions; it does not write `u-boot`, `parameter_tags`, or `wlan`, and keeps the stock `kernel1` bytes at `kernel+0x2000000`. The full research notes, commands and logs live locally under `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` and `logs/flash/15*–18*` (not part of this public repository).
+This path only writes the `kernel0` slot (front ~12.7 MiB of `kernel`), the first block of `others`, and the stock tail application partitions; it does not write `u-boot`, `parameter_tags`, or `wlan`, and keeps the stock slot 1 raw bytes at `kernel+0x2000000` (stock-layout name `kernel1`). The full research notes, commands and logs live locally under `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` and `logs/flash/15*–18*` (not part of this public repository).
 
 ### Alternative installation flow (UART / U-Boot / TFTP)
 

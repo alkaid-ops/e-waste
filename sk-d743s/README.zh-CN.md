@@ -101,7 +101,7 @@ LED 说明：
 
 - `+0x1e0` 处的 uImage 为标准 Legacy uImage（`os=Linux`、`arch=ARM`、`type=Kernel`、`comp=none`）。普通槽 Load/Entry 为 `0x40008000`；OpenWrt initramfs RAM 启动镜像使用 **`0x48008000`**，因为加载到 `0x40008000` 会覆盖 U-Boot 在 `0x41000000`/`0x41800000` 附近的网络缓冲区。实测启动路径会把 uImage 拷到 `0x48008000`。
 - `target/linux/sanechips/image/sk_slot.py` 实现 `pack`、`check`、`info`、`others-get` 和 `others-set`。OpenWrt 用原厂 `kernel1` 槽头模板生成 `OWRT` 头；用原厂 `V1.1.0` 参数重建的槽头与原 `mtd6.bin[0:0x1e0]` 逐字节一致，`others-set` 只修改 `BootImageNum` 的 8 位十六进制数字。
-- OpenWrt-only 6 MTD 布局将原 32 MiB `kernel0` 与 32 MiB `kernel1` 合并为单个 64 MiB `kernel` 分区；U-Boot 仍按原始固定偏移扫描槽 0（`0x00200000`）和槽 1（`0x02200000`），并从合并分区头部的 `+0x1e0` 读取槽 0 镜像。槽镜像必须保持在原始 32 MiB 槽 0 范围内（当前 6-MTD 镜像 12,699,740 B），以免覆盖位于 `kernel+0x2000000` 的原厂 `kernel1` 原始字节。
+- OpenWrt-only 6 MTD 布局将原 32 MiB `kernel0` 与 32 MiB `kernel1` 合并为单个 64 MiB `kernel` 分区；U-Boot 仍按原始固定偏移扫描槽 0（`0x00200000`）和槽 1（`0x02200000`），并从合并分区头部的 `+0x1e0` 读取槽 0 镜像。槽镜像必须保持在 32 MiB 以内（当前 6-MTD 镜像 12,699,740 B），以免覆盖位于 `kernel+0x2000000` 起保留的原厂槽 1 原始字节（stock 布局名 `kernel1`；6-MTD 中无独立 `kernel1` 分区）。
 
 ### 原厂分区（15 个 Linux MTD，擦除块均为 128 KiB）
 
@@ -138,7 +138,8 @@ LED 说明：
 
 - 原 `phoneapp`/`phoneapp1`/`osgi`/`osgi1`/`plugin_data`/`awifi`（共 164 MiB）已擦除并合并为 `rootfs_data` UBI 分区；原厂完整备份仍保存在本地私有位置。
 - 原 `usercfg`+`middleware` 所在 `0x04c00000..0x05800000` 的 12 MiB 为未映射 gap：不定义分区、不暴露给 Linux，也不主动擦除。
-- 6-MTD 镜像必须保持在原始 32 MiB 槽 0 范围内（≤32 MiB），否则会覆盖保留在 `kernel+0x2000000` 的原厂 `kernel1` 字节。
+- 6-MTD OpenWrt 中**没有独立 `kernel1` 分区**：只有一个 64 MiB `kernel` 分区，当前自定义固件槽镜像只占其前约 12.7 MiB；`kernel+0x2000000` 起只是保留的原厂槽 1 原始字节（不参与当前固件启动，也不是 Linux MTD）。
+- 槽镜像必须保持在 32 MiB 以内，否则才会覆盖 `kernel+0x2000000` 起保留的原厂槽 1 字节；正常刷写/更新只覆盖 `kernel` 前部镜像有效范围。
 - 首次启动且 `rootfs_data` 开头为空（全 `0xff`）时，`/lib/preinit/81_sk_overlay` 会执行 `ubiformat`、attach UBI、创建 `rootfs_data` 卷并交给 `mount_root`。若分区非空且不是 UBI（缺少 `UBI#` 魔数），脚本会拒绝写入并保持纯 RAM 运行，因此从原厂升级时需先擦除旧尾部分区。实测：`/dev/ubi0_0` 挂载 `/overlay`（`overlayfs:/overlay /`），卷 153.5 MiB、UBIFS overlay 139.9 MiB（135.1 MiB 可用）；写入 `/etc` 后重启仍保留。由于 preinit 阶段 `/dev` 是 tmpfs，钩子会手动补齐 UBI 设备节点。
 
 ## OpenWrt / ImmortalWrt 支持
@@ -263,7 +264,7 @@ sk-d743s-6mtd.uImage（6-MTD slot image）
 5. 读取 `others` 首 128 KiB，**仅**将偏移 22 的 `BootImageNum` 字节由 `'1'` 改为 `'0'`，写回首块并回读确认，然后 `sync; reboot`。
 6. U-Boot 从槽 0 加载 6-MTD OpenWrt，并自动执行一次 `saveenv`（写入 `mtd1+0x180000` 单个 128 KiB env 块）。首次启动自动格式化 `rootfs_data` UBI/UBIFS；如需保留既有 OpenWrt 配置/PBX 凭据，将旧 overlay 的配置、凭据和固件文件恢复到新 `/overlay` 后重启即可。
 
-该路径只写 `kernel0` 槽（`kernel` 分区前约 12.7 MiB）、`others` 首块和原厂尾部应用分区；不写 `u-boot`、`parameter_tags`、`wlan`，且保留 `kernel+0x2000000` 的原厂 `kernel1` 字节。完整研究、命令与日志位于本地私有 `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` 及 `logs/flash/15*–18*`（不包含在公开仓库）。
+该路径只写 `kernel0` 槽（`kernel` 分区前约 12.7 MiB）、`others` 首块和原厂尾部应用分区；不写 `u-boot`、`parameter_tags`、`wlan`，且保留 `kernel+0x2000000` 的原厂槽 1 字节（stock 名 `kernel1`）。完整研究、命令与日志位于本地私有 `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` 及 `logs/flash/15*–18*`（不包含在公开仓库）。
 
 ### 备用安装流程（串口 / U-Boot / TFTP）
 

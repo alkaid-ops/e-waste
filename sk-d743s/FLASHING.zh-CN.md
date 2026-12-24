@@ -38,7 +38,7 @@ sudo ./sk-d743s/tools/flash-sk-d743s.py
 - 只读预检原厂 15-MTD 布局、`kernel0` 槽头和 `others` 的 `BootImageNum=1`
 - 打印计划并 5 秒倒计时（Ctrl+C 可在写 flash 前中止；`--yes` 跳过倒计时），随后自动上传并校验镜像、写槽 0 并回读校验、卸载/擦除尾部六分区并全 `0xff` 校验、仅改 `others` 偏移 22 单字节并回读校验、`sync` 重启
 
-可选参数/环境变量：`--dry-run`（只校验镜像，不接触设备）；`SK_ADMIN_PASSWORD`（免交互提供管理员口令）；`--root-password`/`SK_ROOT_PASSWORD`（`su` 口令不同时）；`--telnet-password`/`SK_TELNET_PASSWORD`（Telnet 口令特殊时）；`--image`/`SK_IMAGE`、`--host-ip`/`--iface`、`--yes`；完整见 `--help`。工具不保存口令，不写 `u-boot`、`kernel1`、`parameter_tags`、`wlan`、`usercfg`、`middleware`。
+可选参数/环境变量：`--dry-run`（只校验镜像，不接触设备）；`SK_ADMIN_PASSWORD`（免交互提供管理员口令）；`--root-password`/`SK_ROOT_PASSWORD`（`su` 口令不同时）；`--telnet-password`/`SK_TELNET_PASSWORD`（Telnet 口令特殊时）；`--image`/`SK_IMAGE`、`--host-ip`/`--iface`、`--yes`；完整见 `--help`。工具不保存口令；不写 `u-boot`、`parameter_tags`、`wlan`、`usercfg`、`middleware`，也不会覆盖合并 `kernel` 分区 `+0x2000000` 处保留的原厂槽 1 字节（只有原厂布局里才叫 `kernel1`，6-MTD 布局中没有独立的 `kernel1` 分区）。
 
 > 脚本封装的是下方教程中已实机验证的命令序列；首次在其他设备上使用前建议先 `--dry-run` 并确认已有可回退原厂备份。
 
@@ -47,7 +47,7 @@ sudo ./sk-d743s/tools/flash-sk-d743s.py
 1. **必须有完整原厂分区备份，且已复制到主机离线保存。**  
    至少包含 `u-boot`、`kernel0`、`kernel1`、`others`、`parameter_tags`、`wlan`、`usercfg`、`middleware` 以及尾部 `phoneapp`/`phoneapp1`/`osgi`/`osgi1`/`plugin_data`/`awifi`。没有可验证的备份不要继续。
 2. **不要写原厂 `u-boot`（`mtd1`）和原厂 `parameter_tags`、`wlan`。**  
-   本流程也不写原厂 `kernel1`（槽 1）和 `usercfg`/`middleware`。它只写：
+   本流程同样不写原厂槽 1（**原厂布局**中叫 `kernel1` / `mtd6`；刷入 6-MTD 后已合并进单一 `kernel` 分区，只有原始字节留在 `kernel+0x2000000`，不再是独立分区）和 `usercfg`/`middleware`。它只写：
    - 原厂 `kernel0`（槽 0，`/dev/mtd3`）前 `0xc20000` 字节（97 个 128 KiB 擦除块）；
    - `others` 首 128 KiB 块中的**一个字节**（偏移 22，`BootImageNum` 从 `1` 改为 `0`）；
    - 原厂尾部六个应用分区（共 164 MiB），用于成为新的 `rootfs_data`。
@@ -98,8 +98,8 @@ sudo ./sk-d743s/tools/flash-sk-d743s.py
 | mtd5 | `rootfs_data` | `0x05c00000` | 164 MiB | UBI + UBIFS overlay（约 139.9 MiB 可用空间） |
 
 - 原 `usercfg`+`middleware`（`0x04c00000..0x05800000`，12 MiB）成为未映射 gap：不定义分区、不暴露给 Linux，也不主动擦除。
-- 原厂 `kernel1` 原始字节保留在合并 `kernel` 分区的 `+0x2000000` 处，但在 6-MTD OpenWrt 中不再作为独立 MTD/回退槽。
-- 6-MTD 槽镜像必须保持在原始 32 MiB 槽 0 范围内（≤32 MiB），否则会覆盖 `kernel+0x2000000` 的原厂 `kernel1` 字节。
+- 6-MTD OpenWrt 中**不存在独立的 `kernel1` 分区**：只有一个 64 MiB `kernel` 分区。自定义固件的内核槽镜像就在该分区头部（当前约 12.7 MiB）；`+0x2000000` 处只是保留的原厂槽 1 原始字节，不参与当前自定义固件启动，也不是独立 Linux MTD。
+- 槽镜像必须保持在 32 MiB 以内，否则才会覆盖 `kernel+0x2000000` 起保留的原厂槽 1 字节；常规刷写只覆盖 `kernel` 前部镜像有效长度，这不是“写 `kernel1` 分区”。
 
 ---
 

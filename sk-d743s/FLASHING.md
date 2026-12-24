@@ -38,7 +38,7 @@ The script automatically:
 - Read-only preflight of the stock 15-MTD layout, `kernel0` slot header and `others` `BootImageNum=1`
 - Prints the plan and counts down 5 seconds (Ctrl+C aborts before any flash write; `--yes` skips the countdown), then uploads/verifies the image, writes slot 0 and verifies from NAND, unmounts/erases the six tail partitions with full `0xff` verification, changes only byte 22 of `others` and verifies, then `sync` and reboots
 
-Optional flags/env: `--dry-run` (image validation only), `SK_ADMIN_PASSWORD` (non-interactive password), `--root-password`/`SK_ROOT_PASSWORD` (if `su` differs), `--telnet-password`/`SK_TELNET_PASSWORD` (if Telnet password is unusual), `--image`/`SK_IMAGE`, `--host-ip`/`--iface`, `--yes`. See `--help` for all options. The tool never stores credentials and never writes `u-boot`, `kernel1`, `parameter_tags`, `wlan`, `usercfg` or `middleware`.
+Optional flags/env: `--dry-run` (image validation only), `SK_ADMIN_PASSWORD` (non-interactive password), `--root-password`/`SK_ROOT_PASSWORD` (if `su` differs), `--telnet-password`/`SK_TELNET_PASSWORD` (if Telnet password is unusual), `--image`/`SK_IMAGE`, `--host-ip`/`--iface`, `--yes`. See `--help` for all options. The tool never stores credentials; it never writes `u-boot`, `parameter_tags`, `wlan`, `usercfg` or `middleware`, and never overwrites the preserved stock slot 1 bytes at merged `kernel` +0x2000000 (only the stock layout calls that `kernel1`; 6-MTD has no separate `kernel1` partition).
 
 > The script packages the hardware-validated command sequence from this guide; start with `--dry-run` and make sure you have a complete stock backup before using it on a device.
 
@@ -47,7 +47,7 @@ Optional flags/env: `--dry-run` (image validation only), `SK_ADMIN_PASSWORD` (no
 1. **Have a complete stock partition backup stored offline on your host.**  
    It must include at least `u-boot`, `kernel0`, `kernel1`, `others`, `parameter_tags`, `wlan`, `usercfg`, `middleware`, and the tail partitions `phoneapp`/`phoneapp1`/`osgi`/`osgi1`/`plugin_data`/`awifi`. Do not continue without a verified backup.
 2. **Never write the stock `u-boot` (`mtd1`), `parameter_tags`, or `wlan`.**  
-   This procedure also does not write stock `kernel1` (slot 1) or `usercfg`/`middleware`. It writes only:
+   This procedure also does not write stock slot 1 (called `kernel1` / `mtd6` in the **stock layout**; after upgrading it is merged into the single `kernel` partition and only its raw bytes remain at `kernel+0x2000000`, no longer a separate partition) or `usercfg`/`middleware`. It writes only:
    - the first `0xc20000` bytes (97 erase blocks of 128 KiB) of stock `kernel0` (slot 0, `/dev/mtd3`);
    - **one byte** in the first 128 KiB block of `others` (offset 22, `BootImageNum` from `1` to `0`);
    - the six stock tail application partitions (164 MiB total), which become the new `rootfs_data`.
@@ -98,8 +98,8 @@ Optional flags/env: `--dry-run` (image validation only), `SK_ADMIN_PASSWORD` (no
 | mtd5 | `rootfs_data` | `0x05c00000` | 164 MiB | UBI + UBIFS overlay (~139.9 MiB available) |
 
 - The former `usercfg`+`middleware` (`0x04c00000..0x05800000`, 12 MiB) is an unmapped gap: no partition is defined, Linux cannot see it, and it is not actively erased.
-- Stock `kernel1` raw bytes remain at merged `kernel+0x2000000`; it is no longer a separate Linux MTD or fallback slot in 6-MTD OpenWrt.
-- A 6-MTD slot image must stay within the raw 32 MiB slot 0 envelope (≤32 MiB), otherwise it overwrites the stock `kernel1` bytes at `kernel+0x2000000`.
+- 6-MTD OpenWrt has **no separate `kernel1` partition**: there is only the 64 MiB `kernel` partition. The custom firmware kernel slot image sits at its front (currently ~12.7 MiB); `+0x2000000` only holds preserved raw bytes from stock slot 1, not part of the running custom firmware and not a separate Linux MTD.
+- The slot image must stay within 32 MiB, otherwise it would overwrite the preserved stock slot 1 bytes at `kernel+0x2000000`. Normal writes only cover the valid image length at the front of `kernel`; this is not a "write to kernel1 partition" operation.
 
 ---
 

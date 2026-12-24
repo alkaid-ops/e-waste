@@ -8,10 +8,12 @@ This automates the hardware-validated route A (2026-12-24):
   -> change only BootImageNum byte at others offset 22 (1 -> 0)
   -> verify read-back, sync, reboot.
 
-The tool never writes u-boot, kernel1, parameter_tags, wlan, usercfg or
-middleware. It requires an existing complete stock partition backup and
-a verified 6-MTD slot image. Credentials are never stored by this script;
-pass them via environment variables or interactive prompt.
+The tool never writes u-boot, parameter_tags, wlan, usercfg or middleware,
+and never overwrites the preserved stock slot 1 bytes at merged kernel
++0x2000000 (only the stock layout calls that partition "kernel1"; 6-MTD has
+no separate kernel1 partition). It requires an existing complete stock
+partition backup and a verified 6-MTD slot image. Credentials are never
+stored by this script; pass them via environment variables or prompt.
 
 Typical use (after the prerequisites: cable, stable power, full stock backup,
 admin password, and sk-d743s-6mtd.uImage in cwd or SK_IMAGE):
@@ -62,6 +64,7 @@ ERASE_BLOCK = 128 * 1024
 STOCK_PARTITIONS = {
     "u-boot": 0x200000,
     "kernel0": 0x2000000,
+    # Stock-layout slot 1 name only; after 6-MTD merge it is part of `kernel`.
     "kernel1": 0x2000000,
     "others": 0x600000,
     "parameter_tags": 0x400000,
@@ -697,7 +700,11 @@ def preflight_stock(cli):
         raise FlashError("unexpected stock partition geometry: " + "; ".join(wrong))
     for k in ("u-boot", "kernel0", "kernel1", "others", "parameter_tags", "wlan", "usercfg", "middleware"):
         p = parts[k]
-        info(f"  {k}: /dev/mtd{p['idx']} size={p['size']:#x}")
+        if k == "kernel1":
+            info(f"  stock kernel1 (slot 1, preserved; never written, becomes merged kernel +0x2000000): "
+                 f"/dev/mtd{p['idx']} size={p['size']:#x}")
+        else:
+            info(f"  {k}: /dev/mtd{p['idx']} size={p['size']:#x}")
 
     def dev(name):
         return f"/dev/mtd{parts[name]['idx']}"
@@ -951,7 +958,7 @@ def confirm_plan(img, args):
         f"       padded={img['padded_size']} B sha256={img['padded_sha']} ({img['blocks']} blocks)"
     )
     info("Planned writes: stock kernel0 (slot 0) first %d bytes, others first block byte 22, tail 6 partitions." % img["padded_size"])
-    info("Never written: u-boot, kernel1, parameter_tags, wlan, usercfg, middleware.")
+    info("Never written: u-boot, parameter_tags, wlan, usercfg, middleware; also preserved stock slot 1 bytes at merged kernel +0x2000000 (stock layout name: kernel1; 6-MTD has no separate kernel1 partition).")
     if args.yes:
         return
     info("Starting flash automatically in 5 seconds (Ctrl+C aborts before any flash write) ...")
