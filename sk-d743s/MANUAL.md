@@ -113,14 +113,14 @@ sha256sum sk-d743s-6mtd.uImage sk-d743s-6mtd-pad.bin
 ### 2.2 Host, Network and Power
 
 - Linux host with `python3`, `sha256sum`, `curl`, `ssh`, `telnet` (or a Python socket script), `tar`, and an HTTP server.
-- Connect the host Ethernet port to a stock SK-D743S LAN port and temporarily add a same-subnet address, for example:
+- Connect the host Ethernet port to a stock SK-D743S LAN port; the host normally gets a same-subnet address (`192.168.1.x/24`) via DHCP. Verify connectivity:
 
 ```bash
-sudo ip addr add 192.168.1.132/24 dev eth0
-ip -4 addr show eth0
 ping -c 1 192.168.1.1
 curl -I --max-time 5 http://192.168.1.1/
 ```
+
+Only configure a temporary static address (e.g. `192.168.1.132/24`) if DHCP does not provide one.
 
 - Ensure stable device power. Optional: connect UART0 (`115200 8N1`, 3.3 V TTL) to `/dev/ttyUSB0` and capture logs to watch U-Boot and first boot. This procedure does not require serial.
 - After flashing, OpenWrt physical LAN1–3 are LAN (`192.168.1.1`) and physical LAN4 is a WAN DHCP client; connect via a LAN port or the DHCP network (in the validated lab setup, the device received `192.168.31.110` via WAN DHCP).

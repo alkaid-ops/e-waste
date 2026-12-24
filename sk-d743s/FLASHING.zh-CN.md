@@ -4,7 +4,7 @@
 
 ## 前置条件
 
-1. 网线接设备原厂 LAN 口，供电稳定。
+1. 网线接设备原厂 LAN 口，主机通过 DHCP 获取原厂网段 `192.168.1.x/24` 地址；设备供电稳定。
 2. 已有完整原厂分区备份。
 3. 6-MTD 镜像放到当前目录 `sk-d743s-6mtd.uImage`（或用 `SK_IMAGE=/path/...` 指定；仓库不分发镜像）。
 4. 知道原厂 Web 管理员口令（默认账号 `CMCCAdmin`；忘了先原厂恢复默认，务必先备份）。
@@ -12,7 +12,7 @@
 ## 一条命令
 
 ```bash
-sudo ./sk-d743s/tools/flash-sk-d743s.py
+python3 sk-d743s/tools/flash-sk-d743s.py
 ```
 
 只校验镜像、不碰设备：
@@ -21,7 +21,7 @@ sudo ./sk-d743s/tools/flash-sk-d743s.py
 python3 sk-d743s/tools/flash-sk-d743s.py --dry-run
 ```
 
-脚本只提示输入一次管理员口令；自动临时配置主机 IP（结束时删除）、开 LAN Telnet、刷写并重启；5 秒倒计时可按 Ctrl+C 中止。其他参数见 `--help`。
+脚本自动检测主机 IP，无需 `sudo`、不改主机网络；只提示输入一次管理员口令，然后开 LAN Telnet、刷写并重启；5 秒倒计时可按 Ctrl+C 中止。其他参数见 `--help`。
 
 启动后验证：
 

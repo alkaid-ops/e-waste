@@ -113,14 +113,14 @@ sha256sum sk-d743s-6mtd.uImage sk-d743s-6mtd-pad.bin
 ### 2.2 主机、网络与供电
 
 - 主机建议 Linux，具备 `python3`、`sha256sum`、`curl`、`ssh`、`telnet`（或 Python socket 脚本）、`tar`、HTTP 服务器。
-- 用网线将主机接到 SK-D743S 的原厂 LAN 网口，并在主机网卡临时添加同网段地址，例如：
+- 用网线将主机接到 SK-D743S 的原厂 LAN 网口，主机默认通过 DHCP 获取同网段地址（`192.168.1.x/24`）。确认可达：
 
 ```bash
-sudo ip addr add 192.168.1.132/24 dev eth0
-ip -4 addr show eth0
 ping -c 1 192.168.1.1
 curl -I --max-time 5 http://192.168.1.1/
 ```
+
+若主机没有自动获取到地址，再在主机网卡上临时配置同网段静态地址（如 `192.168.1.132/24`）。
 
 - 保证设备供电稳定。可选：连接 UART0（`115200 8N1`，3.3 V TTL）到 `/dev/ttyUSB0` 并记录串口日志，方便观察 U-Boot 与首次启动。本流程不依赖串口。
 - 升级完成后 OpenWrt 的物理 LAN1–3 为 LAN（`192.168.1.1`），物理 LAN4 为 WAN DHCP 客户端；主机可改接 LAN 口或用 DHCP 侧地址访问（本次验证环境通过 WAN DHCP 得到 `192.168.31.110`）。

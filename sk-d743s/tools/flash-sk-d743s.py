@@ -15,15 +15,15 @@ no separate kernel1 partition). It requires an existing complete stock
 partition backup and a verified 6-MTD slot image. Credentials are never
 stored by this script; pass them via environment variables or prompt.
 
-Typical use (after the prerequisites: cable, stable power, full stock backup,
-admin password, and sk-d743s-6mtd.uImage in cwd or SK_IMAGE):
+Typical use (after the prerequisites: cable/DHCP, stable power, full stock
+backup, admin password, and sk-d743s-6mtd.uImage in cwd or SK_IMAGE):
 
-    sudo python3 sk-d743s/tools/flash-sk-d743s.py
+    python3 sk-d743s/tools/flash-sk-d743s.py
 
-The script auto-finds the image, auto-adds/removes a temporary host /24 alias
-when run as root, prompts once for the stock Web admin password, and proceeds
-after all read-only preflight checks pass. Use --dry-run first if desired.
-The hardware-validated sequence is documented in ../FLASHING.md. Use with care.
+The script auto-finds the image, detects the host IP on the stock subnet
+(override with --host-ip), prompts once for the stock Web admin password,
+and proceeds after all read-only preflight checks pass. It does not modify
+host networking. The manual procedure is in ../MANUAL.md. Use with care.
 """
 
 import argparse
@@ -37,10 +37,8 @@ import pathlib
 import re
 import secrets
 import select
-import shutil
 import socket
 import struct
-import subprocess
 import sys
 import tempfile
 import threading
@@ -248,89 +246,17 @@ def check_same_subnet(host_ip, stock_ip):
     return host_ip.split(".")[:3] == stock_ip.split(".")[:3]
 
 
-def _ip_binary():
-    for cand in (shutil.which("ip"), "/sbin/ip", "/usr/sbin/ip", "/bin/ip"):
-        if cand and os.path.exists(cand):
-            return cand
-    raise FlashError("Linux 'ip' command not found; configure host IP manually and pass --host-ip")
-
-
-def _run_ip(ip_bin, args):
-    return subprocess.run([ip_bin] + args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-
-def list_ipv4_addrs(ip_bin):
-    r = _run_ip(ip_bin, ["-4", "-o", "addr", "show"])
-    out = []
-    for line in r.stdout.splitlines():
-        m = re.match(r"^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/(\d+)", line)
-        if m:
-            out.append((m.group(2), int(m.group(3)), m.group(1).split("@", 1)[0]))
-    return out
-
-
-def detect_iface(ip_bin):
-    r = _run_ip(ip_bin, ["route", "show", "default"])
-    m = re.search(r"\bdefault\b.*\bdev\s+(\S+)", r.stdout)
-    if m:
-        return m.group(1)
-    for name in sorted(os.listdir("/sys/class/net")) if os.path.isdir("/sys/class/net") else []:
-        if name == "lo" or name.startswith(("docker", "br-", "veth", "virbr", "tun", "tap")):
-            continue
-        carrier = pathlib.Path("/sys/class/net") / name / "carrier"
-        try:
-            if carrier.read_text().strip() == "1":
-                return name
-        except OSError:
-            continue
-    return None
-
-
-def ensure_host_ip(stock_ip, requested_ip=None, iface_hint=None):
-    """Return (host_ip, cleanup_callback). Optionally add/remove a temp /24 alias as root."""
-    if requested_ip:
-        if not check_same_subnet(requested_ip, stock_ip):
-            raise FlashError(
-                f"--host-ip {requested_ip} is not in stock subnet {stock_ip}/24"
-            )
-        return requested_ip, None
-    ip_bin = _ip_binary()
-    addrs = list_ipv4_addrs(ip_bin)
-    for addr, prefix, dev in addrs:
-        if check_same_subnet(addr, stock_ip):
-            return addr, None
-    if os.geteuid() != 0:
+def detect_host_ip(stock_ip):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((stock_ip, 80))
+        return s.getsockname()[0]
+    except OSError as e:
         raise FlashError(
-            f"no host IPv4 address in stock subnet {stock_ip}/24.\n"
-            "    Run this command with sudo so it can automatically add/remove a temporary\n"
-            "    address (e.g. 192.168.1.132/24), or add one manually / pass --host-ip."
+            f"cannot determine local host IP for stock subnet {stock_ip}/24: {e}"
         )
-    iface = iface_hint or detect_iface(ip_bin)
-    if not iface:
-        raise FlashError("could not auto-detect host Ethernet interface; pass --iface eth0")
-    prefix3 = stock_ip.split(".")[:3]
-    used = {a for a, _, _ in addrs}
-    temp_ip = None
-    for last in range(132, 250):
-        cand = ".".join(prefix3 + [str(last)])
-        if cand not in used and cand != stock_ip:
-            temp_ip = cand
-            break
-    if not temp_ip:
-        raise FlashError("could not choose a temporary host IP in stock subnet")
-    r = _run_ip(ip_bin, ["addr", "add", f"{temp_ip}/24", "dev", iface])
-    if r.returncode != 0:
-        raise FlashError(
-            f"failed to add temporary host IP {temp_ip}/24 on {iface}: {r.stderr.strip()}"
-        )
-    info(f"auto-added temporary host IP {temp_ip}/24 on {iface}")
-    def cleanup():
-        rr = _run_ip(ip_bin, ["addr", "del", f"{temp_ip}/24", "dev", iface])
-        if rr.returncode == 0:
-            info(f"removed temporary host IP {temp_ip}/24 from {iface}")
-        else:
-            warn(f"could not remove temporary IP {temp_ip}/24 from {iface}: {rr.stderr.strip()}")
-    return temp_ip, cleanup
+    finally:
+        s.close()
 
 
 class QuietHTTPHandler(http.server.SimpleHTTPRequestHandler):
@@ -974,8 +900,7 @@ def main(argv=None):
     )
     ap.add_argument("--image", help="path to verified 6-MTD slot image (default: auto-find sk-d743s-6mtd.uImage in cwd/repo; SK_IMAGE also accepted)")
     ap.add_argument("--stock-ip", default="192.168.1.1", help="stock firmware Web/LAN IP (default 192.168.1.1)")
-    ap.add_argument("--host-ip", help="host IP reachable by stock device (default: auto-detect stock-subnet IP; as root auto-adds/removes one)")
-    ap.add_argument("--iface", help="host interface to use when auto-adding a temporary stock-subnet IP (default: default-route interface)")
+    ap.add_argument("--host-ip", help="host IP on the stock subnet reachable by the device (default: auto-detect via local route)")
     ap.add_argument("--http-port", type=int, default=0, help="host HTTP port (default: ephemeral)")
     ap.add_argument("--admin-user", default=os.environ.get("SK_ADMIN_USER", "CMCCAdmin"))
     ap.add_argument("--admin-password", default=os.environ.get("SK_ADMIN_PASSWORD"))
@@ -990,7 +915,6 @@ def main(argv=None):
     ap.add_argument("--yes", action="store_true", help="skip the 5-second pre-flash countdown")
     args = ap.parse_args(argv)
 
-    net_cleanup = None
     cli = None
     try:
         info("SK-D743S one-shot flasher: stock firmware -> 6-MTD OpenWrt")
@@ -1014,7 +938,13 @@ def main(argv=None):
             args.root_password = args.admin_password
             info("root password not given: using the Web admin password for su")
 
-        host_ip, net_cleanup = ensure_host_ip(args.stock_ip, args.host_ip, args.iface)
+        host_ip = args.host_ip or detect_host_ip(args.stock_ip)
+        if not check_same_subnet(host_ip, args.stock_ip):
+            raise FlashError(
+                f"host IP {host_ip} is not in stock subnet {args.stock_ip}/24. "
+                "Check the LAN cable/DHCP lease, or pass --host-ip <ip>."
+            )
+        info(f"Host IP on stock subnet: {host_ip}")
         base = f"http://{args.stock_ip}"
         if not tcp_open(args.stock_ip, 80, 2):
             raise FlashError(f"cannot connect to stock Web at {base}; check cable/IP")
@@ -1077,11 +1007,6 @@ def main(argv=None):
     finally:
         if cli:
             cli.close()
-        if net_cleanup:
-            try:
-                net_cleanup()
-            except Exception as e:
-                warn(f"temporary host IP cleanup failed: {e}")
 
 
 if __name__ == "__main__":

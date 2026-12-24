@@ -4,7 +4,7 @@ English · [简体中文](FLASHING.zh-CN.md) · [Manual procedure (separate meth
 
 ## Prerequisites
 
-1. Ethernet cable from host to a stock SK-D743S LAN port; stable device power.
+1. Host connected to a stock SK-D743S LAN port and getting a `192.168.1.x/24` address via DHCP; stable device power.
 2. Complete stock partition backup already stored offline.
 3. Put the 6-MTD image in the current directory as `sk-d743s-6mtd.uImage` (or set `SK_IMAGE=/path/...`; the repo does not distribute the image).
 4. Know the stock Web admin password (default account `CMCCAdmin`; if lost, do the stock factory reset first, after a complete backup).
@@ -12,7 +12,7 @@ English · [简体中文](FLASHING.zh-CN.md) · [Manual procedure (separate meth
 ## One Command
 
 ```bash
-sudo ./sk-d743s/tools/flash-sk-d743s.py
+python3 sk-d743s/tools/flash-sk-d743s.py
 ```
 
 Validate the image only:
@@ -21,7 +21,7 @@ Validate the image only:
 python3 sk-d743s/tools/flash-sk-d743s.py --dry-run
 ```
 
-The script prompts once for the admin password; it auto-adds a temporary host IP (removed at the end), enables LAN Telnet, flashes and reboots; Ctrl+C can abort during the 5-second countdown. Other flags: `--help`.
+The script detects the host IP itself (no `sudo`, no host network changes), prompts once for the admin password, enables LAN Telnet, flashes and reboots; Ctrl+C can abort during the 5-second countdown. Other flags: `--help`.
 
 Post-boot verification:
 
