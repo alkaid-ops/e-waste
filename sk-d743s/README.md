@@ -1,6 +1,6 @@
 # Skyworth SK-D743S
 
-English · [简体中文](README.zh-CN.md) · [Complete flashing guide](FLASHING.md)
+English · [简体中文](README.zh-CN.md) · [One-shot flashing](FLASHING.md) · [Manual flashing](MANUAL.md)
 
 The Skyworth SK-D743S is a China Mobile GPON smart home gateway based on the ZXIC/Sanechips ZX279128S (dual ARMv7 Cortex-A9, soft-float). The stock firmware runs Linux 4.1.25+ (Buildroot 2017.05, software version `V1.1.0`) with a ZXIC/Skyworth bootheader + secondboot + U-Boot 2013.04 boot chain and a dual 32 MiB NAND kernel-slot layout (`kernel0`/`kernel1`).
 
@@ -251,7 +251,7 @@ sk-d743s-6mtd.uImage (6-MTD slot image)
 
 ## Flashing and recovery
 
-> For complete step-by-step commands, checksums, PBX configuration restore and troubleshooting, see **[FLASHING.md](FLASHING.md)**. The one-shot tool is at [`tools/flash-sk-d743s.py`](tools/flash-sk-d743s.py) (prerequisites + one command).
+> One-shot flashing: **[FLASHING.md](FLASHING.md)**. Manual commands, principles, PBX restore and troubleshooting: **[MANUAL.md](MANUAL.md)** (separate manual procedure, no script).
 
 ### Stock-to-custom zero-disassembly upgrade path (validated on hardware 2026-12-24)
 
