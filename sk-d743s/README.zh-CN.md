@@ -1,6 +1,6 @@
 # 创维 SK-D743S
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · [完整刷机教程](FLASHING.zh-CN.md)
 
 创维 SK-D743S 是中国移动定制的 GPON 智能家庭网关，基于 ZXIC/Sanechips ZX279128S（双核 ARMv7 Cortex-A9，软浮点）。原厂系统运行 Linux 4.1.25+（Buildroot 2017.05，软件版本 `V1.1.0`），启动链为 ZXIC/创维 bootheader + secondboot + U-Boot 2013.04，NAND 采用双 32 MiB 内核槽布局（`kernel0`/`kernel1`）。
 
@@ -249,6 +249,8 @@ sk-d743s-6mtd.uImage（6-MTD slot image）
 - 原厂 `kernel1` 原始字节仍逐字节保留在合并 `kernel` 分区 `+0x2000000` 处（SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`），但不再是独立 MTD/回退槽；`others` 中 `BootImageNum=0x00000000`。
 
 ## 刷机与恢复
+
+> 完整分步命令、校验值、PBX 配置恢复与排错见 **[FLASHING.zh-CN.md](FLASHING.zh-CN.md)**。
 
 ### 原厂免拆升级路径（2026-12-24 实机验证）
 
