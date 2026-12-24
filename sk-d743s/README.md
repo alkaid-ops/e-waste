@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md)
 
 The Skyworth SK-D743S is a China Mobile GPON smart home gateway based on the ZXIC/Sanechips ZX279128S (dual ARMv7 Cortex-A9, soft-float). The stock firmware runs Linux 4.1.25+ (Buildroot 2017.05, software version `V1.1.0`) with a ZXIC/Skyworth bootheader + secondboot + U-Boot 2013.04 boot chain and a dual 32 MiB NAND kernel-slot layout (`kernel0`/`kernel1`).
 
-The device has been ported to **ImmortalWrt 25.12.2 (Linux 6.12.103)** and currently boots from NAND slot 0 (`kernel0`) with an OpenWrt self-contained initramfs slot image and a persistent UBI overlay. Routing/AP, dual-band Wi-Fi, 4-port Gigabit Ethernet (LAN1–3 plus LAN4 as WAN), USB xHCI, the RJ11 FXS port with Asterisk/PBX extension 2001 and persistent configuration work. The original stock `kernel1` (slot 1, `V1.1.0`) is left untouched as the recovery slot. **GPON/OMCI are not implemented or enabled; the optical uplink is not used and no laser/TX or OLT registration was performed.**
+The device has been ported to **ImmortalWrt 25.12.2 (Linux 6.12.103)** and uses an OpenWrt-only 6-MTD layout: it boots from NAND slot 0 (front of the merged `kernel` partition at `0x00200000`) with a self-contained initramfs slot image and a 164 MiB `rootfs_data` persistent UBI/UBIFS overlay. Routing/AP, dual-band Wi-Fi, 4-port Gigabit Ethernet (LAN1–3 plus LAN4 as WAN), USB xHCI, the RJ11 FXS port with Asterisk/PBX extension 2001 and persistent configuration work. The original stock `kernel1` (slot 1, `V1.1.0`) raw bytes are still preserved at `kernel+0x2000000`, but it is no longer a separate MTD/recovery slot in 6-MTD OpenWrt; full stock partition backups and migration notes are kept locally and privately. **GPON/OMCI are not implemented or enabled; the optical uplink is not used and no laser/TX or OLT registration was performed.**
 
 > Local device secrets and per-unit data — stock backups, calibration, MAC/serial identity and SIP/PBX credentials — remain on the device and are not part of this repository.
 
@@ -101,7 +101,7 @@ Both stock slots and OpenWrt slot images use the same wrapper:
 
 - The uImage at `+0x1e0` is a standard Legacy uImage (`os=Linux`, `arch=ARM`, `type=Kernel`, `comp=none`). Normal slots use Load/Entry `0x40008000`; the OpenWrt initramfs RAM-boot image uses **`0x48008000`** because loading at `0x40008000` would overwrite U-Boot network buffers around `0x41000000`/`0x41800000`. The working boot path copies the uImage to `0x48008000`.
 - `target/linux/sanechips/image/sk_slot.py` implements `pack`, `check`, `info`, `others-get` and `others-set`. For OpenWrt it generates the `OWRT` header from the stock `kernel1` template; the regenerated stock `V1.1.0` header matches `mtd6.bin[0:0x1e0]` byte-for-byte, and `others-set` changes only the 8 hex digits of `BootImageNum`.
-- Current image size limit is **16 MiB** for `kernel0`: the former 32 MiB slot 0 is split on the Linux side into 16 MiB `kernel0` (slot header + initramfs uImage) and 16 MiB `kernel0_data` (UBI persistent overlay). Stock U-Boot still scans the raw `0x200000` area and ignores the split.
+- The OpenWrt-only 6-MTD layout merges the former 32 MiB `kernel0` and 32 MiB `kernel1` into one 64 MiB `kernel` partition; U-Boot still scans raw slot 0 (`0x00200000`) and slot 1 (`0x02200000`) at their fixed offsets and reads the slot 0 image from `+0x1e0` at the partition front. The slot image must stay within the raw 32 MiB slot 0 envelope (currently 12,699,740 B for the 6-MTD image) so it does not overwrite the stock `kernel1` bytes at `kernel+0x2000000`.
 
 ### Stock partitions (15 Linux MTDs, all erase blocks 128 KiB)
 
@@ -109,43 +109,37 @@ Both stock slots and OpenWrt slot images use the same wrapper:
 | ---: | --- | ---: | ---: | --- |
 | mtd0 | `whole flash` | `0x00000000` | 256 MiB | Read-only linear view across the full NAND (not described in the OpenWrt DTS) |
 | mtd1 | `u-boot` | `0x00000000` | 2 MiB | bootheader + secondboot + U-Boot + version block + env; **never touch** |
-| mtd3 | `kernel0` | `0x00200000` | 32 MiB | Stock `V1.0.0`, originally inactive; now overwritten by OpenWrt (front 16 MiB) + `kernel0_data` |
-| mtd6 | `kernel1` | `0x02200000` | 32 MiB | Stock `V1.1.0`, original active slot; preserved untouched as recovery |
+| mtd3 | `kernel0` | `0x00200000` | 32 MiB | Stock `V1.0.0`, originally inactive; now front ~12.7 MiB overwritten by the OpenWrt slot 0 image |
+| mtd6 | `kernel1` | `0x02200000` | 32 MiB | Stock `V1.1.0`, original active slot; raw bytes preserved at `kernel+0x2000000` in the 6-MTD merged `kernel` partition |
 | mtd7 | `others` | `0x04200000` | 6 MiB | ASCII parameters (`BootImageNum`, `OsgiPartion`, …); no CRC/signature |
 | mtd2 | `parameter tags` | `0x04800000` | 4 MiB | Per-unit parameters including factory MAC at `0x3c18b2`; preserved read-only in OpenWrt |
 | mtd5 | `usercfg` | `0x04c00000` | 8 MiB | Stock JFFS2 config (device-specific; not in the repo) |
 | mtd4 | `middleware` | `0x05400000` | 4 MiB | Stock middleware JFFS2 |
 | mtd8 | `wlan` | `0x05800000` | 4 MiB | Stock JFFS2 Wi-Fi calibration: `MT7603E.bin` (512 B), `MT7613E_EEPROM.bin` (1536 B) |
-| mtd9 | `phoneapp` | `0x05c00000` | 2 MiB | Stock application slot |
-| mtd13 | `phoneapp1` | `0x05e00000` | 2 MiB | Stock upgrade module |
-| mtd10 | `osgi` | `0x06000000` | 30 MiB | Stock OSGi slot |
-| mtd12 | `osgi1` | `0x07e00000` | 30 MiB | Stock OSGi slot |
-| mtd11 | `plugin_data` | `0x09c00000` | 96 MiB | Stock data/plugin JFFS2 (device-specific; not in the repo) |
-| mtd14 | `awifi` | `0x0fc00000` | 4 MiB | Stock awifi partition |
+| mtd9 | `phoneapp` | `0x05c00000` | 2 MiB | Stock application slot; merged into `rootfs_data` in 6-MTD OpenWrt |
+| mtd13 | `phoneapp1` | `0x05e00000` | 2 MiB | Stock upgrade module; merged into `rootfs_data` in 6-MTD OpenWrt |
+| mtd10 | `osgi` | `0x06000000` | 30 MiB | Stock OSGi slot; merged into `rootfs_data` in 6-MTD OpenWrt |
+| mtd12 | `osgi1` | `0x07e00000` | 30 MiB | Stock OSGi slot; merged into `rootfs_data` in 6-MTD OpenWrt |
+| mtd11 | `plugin_data` | `0x09c00000` | 96 MiB | Stock data/plugin JFFS2 (device-specific; not in the repo); merged into `rootfs_data` in 6-MTD OpenWrt |
+| mtd14 | `awifi` | `0x0fc00000` | 4 MiB | Stock awifi partition; merged into `rootfs_data` in 6-MTD OpenWrt |
 
-A full read-only backup (two full 256 MiB data dumps, a 285,212,672-byte OOB-inclusive raw dump and 14 per-partition dumps) was taken before any flash write and is kept private with the device's credentials.
+A full read-only backup (two full 256 MiB data dumps, a 285,212,672-byte OOB-inclusive raw dump and 14 per-partition dumps) was taken before any flash write and is kept private with the device's credentials. The current 6-MTD OpenWrt erased and reclaimed the six stock tail partitions `phoneapp`..`awifi` as `rootfs_data`, and no longer maps `usercfg`/`middleware`, but the stock backups remain complete.
 
-### OpenWrt layout (current, 15 Linux MTDs)
+### OpenWrt layout (current, 6 Linux MTDs, all erase blocks 128 KiB)
 
 | MTD | Name | Offset | Size | Notes |
 | ---: | --- | ---: | ---: | --- |
-| mtd0 | `u-boot` | `0x00000000` | 2 MiB | Stock bootloader, read-only |
-| mtd1 | `kernel0` | `0x00200000` | 16 MiB | OpenWrt slot image (0x1e0 header + initramfs uImage, currently 12,702,272 B) |
-| mtd2 | `kernel0_data` | `0x01200000` | 16 MiB | UBI partition; `rootfs_data` volume mounted at `/overlay` |
-| mtd3 | `kernel1` | `0x02200000` | 32 MiB | Stock `V1.1.0` recovery slot, untouched (SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`) |
-| mtd4 | `others` | `0x04200000` | 6 MiB | `BootImageNum=0x00000000`; only the first 128 KiB block is rewritten when switching slots |
-| mtd5 | `parameter_tags` | `0x04800000` | 4 MiB | Factory MAC base at `0x3c18b2` (LAN) and base+1 (WAN) via `nvmem-layout`/`mac-base`; read-only |
-| mtd6 | `usercfg` | `0x04c00000` | 8 MiB | Stock config preserved |
-| mtd7 | `middleware` | `0x05400000` | 4 MiB | Stock middleware preserved |
-| mtd8 | `wlan` | `0x05800000` | 4 MiB | Wi-Fi calibration source, mounted read-only on demand by the firmware hotplug helper |
-| mtd9 | `phoneapp` | `0x05c00000` | 2 MiB | Stock phoneapp preserved |
-| mtd10 | `phoneapp1` | `0x05e00000` | 2 MiB | Stock upgrade module preserved |
-| mtd11 | `osgi` | `0x06000000` | 30 MiB | Stock OSGi preserved |
-| mtd12 | `osgi1` | `0x07e00000` | 30 MiB | Stock OSGi preserved |
-| mtd13 | `plugin_data` | `0x09c00000` | 96 MiB | Stock plugin data preserved |
-| mtd14 | `awifi` | `0x0fc00000` | 4 MiB | Stock awifi preserved |
+| mtd0 | `u-boot` | `0x00000000` | 2 MiB | Stock bootloader, read-only, never written (SHA-256 `6a81ca60...`) |
+| mtd1 | `kernel` | `0x00200000` | 64 MiB | Merged former `kernel0`+`kernel1`; U-Boot still reads the slot 0 image from `+0x1e0` at the partition front (current 6-MTD image 12,699,740 B); stock `kernel1` raw bytes preserved at `+0x2000000` (SHA-256 `c920e70e...`) |
+| mtd2 | `others` | `0x04200000` | 6 MiB | `BootImageNum=0x00000000`; slot switching changes only the byte at offset 22 in the first 128 KiB block |
+| mtd3 | `parameter_tags` | `0x04800000` | 4 MiB | Factory MAC base at `0x3c18b2` (LAN) and base+1 (WAN) via `nvmem-layout`/`mac-base`; read-only |
+| mtd4 | `wlan` | `0x05800000` | 4 MiB | Wi-Fi calibration source, mounted read-only on demand by the firmware hotplug helper |
+| mtd5 | `rootfs_data` | `0x05c00000` | 164 MiB | UBI + UBIFS: `rootfs_data` volume 153.5 MiB, `/overlay` 139.9 MiB (~135 MiB free) |
 
-On first boot with a blank `kernel0_data` partition, `/lib/preinit/81_sk_overlay` runs `ubiformat`, attaches UBI, creates the `rootfs_data` volume and mounts it through `mount_root`. Untouched non-blank, non-UBI data makes it refuse to write and stay RAM-only. The verified result is `/dev/ubi0_0` mounted at `/overlay` (`overlayfs:/overlay /`), with the volume about 10.1 MiB (8 MiB filesystem, ~7 MiB free); a file written under `/etc` persisted across a reboot. The preinit hook also creates device nodes manually because `/dev` is a tmpfs at that stage.
+- The former `phoneapp`/`phoneapp1`/`osgi`/`osgi1`/`plugin_data`/`awifi` (164 MiB total) were erased and merged into the `rootfs_data` UBI partition; full stock backups remain in local private storage.
+- The former `usercfg`+`middleware` region `0x04c00000..0x05800000` (12 MiB) is an unmapped gap: no partition is defined, Linux cannot see it, and it is not actively erased.
+- A 6-MTD image must stay within the raw 32 MiB slot 0 envelope (≤32 MiB); otherwise it overwrites the stock `kernel1` bytes at `kernel+0x2000000`.
+- On first boot with `rootfs_data` starting empty (all `0xff`), `/lib/preinit/81_sk_overlay` runs `ubiformat`, attaches UBI, creates the `rootfs_data` volume and mounts it through `mount_root`. Untouched non-blank, non-UBI data (no `UBI#` magic) makes it refuse to write and stay RAM-only, so stock tail partitions must be erased before upgrading from stock. Verified result: `/dev/ubi0_0` mounted at `/overlay` (`overlayfs:/overlay /`), 153.5 MiB volume and 139.9 MiB UBIFS overlay (135.1 MiB free); files written under `/etc` persist across reboot. The preinit hook creates UBI device nodes manually because `/dev` is a tmpfs at that stage.
 
 ## OpenWrt / ImmortalWrt support
 
@@ -165,7 +159,9 @@ Port commit history on `sk-d743s-port` (above base ImmortalWrt `v25.12.2`, commi
 | `5fb1c4e` | Enable devtmpfs |
 | `424faf4` | Enable network, WAN access and UBI overlay |
 | `af996c1` | Add FXS TDM/Si3218x driver and Asterisk VoIP |
-| `e3304ae` | Register FXS gateway to PBX extension 2001 (current) |
+| `e3304ae` | Register FXS gateway to PBX extension 2001 |
+| `adcb90d` | Phase 1: OpenWrt-only 7-MTD layout, tail merged into 164 MiB UBI `rootfs_data` |
+| `09268ed` | Phase 2: merge `kernel0`+`kernel1` into 64 MiB `kernel`, final 6-MTD layout (current) |
 
 A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot packer and guarded A/B sysupgrade logic; it was integrated into `sk-d743s-port`.
 
@@ -177,7 +173,7 @@ A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot
 | UART console | ZX279128S UART0 @ `0x94404000` | ZTE PL011 `vendor_zte` + patches 001/029/030/031 | ✅ `earlycon` and `ttyAMA0` work |
 | Clock / reset / reboot | topcrm, crm2, lsp0crpm, lsp1crpm | `clk-zx279128s`, `syscon-reboot` | ✅ |
 | GPIO / pinctrl | 6 GPIO banks, pinctrl-single | `gpio-zx279128s`, `pinctrl-single` | ✅ GPIOs work; GPIO interrupts not implemented |
-| SPI NAND | Winbond W25N02KV 256 MiB | `spi-zx` + `spi-nand` + UBI/UBIFS | ✅ 15 MTD partitions; persistent UBI overlay |
+| SPI NAND | Winbond W25N02KV 256 MiB | `spi-zx` + `spi-nand` + UBI/UBIFS | ✅ 6 MTD partitions (validated via 7-MTD intermediate); persistent UBI overlay |
 | PCIe | 2 DWC root ports (PCIe0/1) | `pcie-zx279128s` + `phy-zx279128s-pcie` | ✅ Both links up; independent active-low reset GPIO52/54 |
 | 2.4 GHz Wi-Fi | MT7603EN (`14c3:7603`) | `mt7603e` / mt76 + EEPROM fallback | ✅ AP up, stock calibration loaded |
 | 5 GHz Wi-Fi | MT7613BEN as MT7663 (`14c3:7663`) | `mt7615e` / mt76 + MT7663 AP firmware | ✅ AP up, stock calibration loaded |
@@ -193,7 +189,7 @@ A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot
 | LEDs | GPIO (4 fitted LEDs + 3 pads) | gpio-leds package present; no board nodes | 🟡 Mapping confirmed 2026-12-24; not yet in DTS/persistent triggers |
 | Buttons | 4 input candidates | No board nodes; gpio-keys-polled not wired | ⬜ Roles/polarities unconfirmed |
 | I2C / temperature / watchdog | ZX279128S I2C, temp sensor, WDT | None (syscon-reboot used; WDT disabled) | ⬜ Disabled placeholders |
-| sysupgrade | — | `platform.sh` SK-D743S guards + `sk_slot.py` | 🟡 Guarded updater implemented; locked off by default; layout check verified on device, guarded write path not enabled |
+| sysupgrade | — | `platform.sh` SK-D743S guards + `sk_slot.py` | 🟡 Single-`kernel` guarded updater implemented; locked off by default; `LAYOUT_OK` verified on device, guarded write path not enabled |
 
 ### Key board-level fixes
 
@@ -207,7 +203,7 @@ A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot
 - **USB xHCI glue**: 6.12 has no `dwc3-generic-plat`; patch 025 adds `zte,zx279128s-dwc3` to `dwc3-of-simple`, with a vendor-style parent/child DTS node and topcrm clocks/resets.
 - **Ethernet MAC and WAN role**: factory base MAC is read from `parameter_tags` offset `0x3c18b2` via `nvmem-layout`/`mac-base`; LAN uses base, WAN uses base+1. Port 3 (physical LAN4) is configured as WAN with DHCP; `02_network` sets `lan1 lan2 lan3` + `wan`.
 - **WAN management**: `99-sk-wan-access` opens the firewall WAN zone input, removes the dropbear LAN-only bind, and sets `uhttpd` `rfc1918_filter=0`; HTTP/LuCI and SSH were verified reachable via the WAN address. This is intentional for lab management — restrict it and set a root password for deployment.
-- **Persistent overlay**: `/lib/preinit/81_sk_overlay` formats a blank `kernel0_data` (16 MiB) as UBI, attaches it, creates `rootfs_data`, creates the required `/dev` nodes and hands off to `mount_root`; existing UBI volumes are reused without reformatting.
+- **Persistent overlay**: `/lib/preinit/81_sk_overlay` formats a blank `rootfs_data` (164 MiB) as UBI, attaches it, creates the `rootfs_data` volume, creates the required `/dev` nodes and hands off to `mount_root`; existing UBI volumes are reused without reformatting.
 - **FXS PCM calibration**: `ProSLIC_PCMTimeSlotSetup(ch, 1, 1)` (1 PCLK skew after the TDM frame start) is required for correct 16-bit linear PCM; TDM timeslot words are big-endian and the driver swaps them to little-endian signed 16-bit mono at 8 kHz in 10 ms frames. Digital loopback matched samples exactly with zero overruns/underruns/DMA errors.
 - **FXS boot race**: `sk-d743s-voip.init` waits for `/dev/en75xx-fxs0`, fixes permissions `root:asterisk 0660`, starts Asterisk and retries `module load chan_en75xx.so` until `en75xx show lines` responds.
 
@@ -220,7 +216,7 @@ A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot
 | Peripheral | Status | Notes |
 | --- | --- | --- |
 | CPU / 512 MiB DDR4 | ✅ | Dual Cortex-A9 SMP, soft-float userspace, L2C and global timer work |
-| SPI NAND / MTD / UBI | ✅ | W25N02KV, 15 MTD partitions, UBIFS overlay persists across reboot |
+| SPI NAND / MTD / UBI | ✅ | W25N02KV, 6 MTD partitions (validated via 7-MTD intermediate), 139.9 MiB UBIFS overlay persists across reboot |
 | 4×GE ports | ✅ | LAN1–3 + LAN4/WAN, 1 Gbps full duplex, WAN DHCP, stable MAC |
 | 2.4 GHz Wi-Fi | ✅ | MT7603E AP on `br-lan`, stock calibration from `wlan`, default open SSID `ImmortalWrt` |
 | 5 GHz Wi-Fi | ✅ | MT7613BEN/MT7663 AP on `br-lan`, stock calibration, default open SSID `ImmortalWrt` |
@@ -233,72 +229,70 @@ A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot
 | FXS phone port | ✅ | Si3218x ProSLIC initialized (`ProSLIC_Init ret=0`, VBAT ~58.6–58.7 V), `/dev/en75xx-fxs0` idle/ring transitions, zero DMA errors; user confirmed the physical analog handset test passed |
 | Asterisk / VoIP | ✅ | Local 600 Echo, 601/700 routes, SIP PBX extension 2001 Registered; inbound/outbound signaling and 150/150 packet Echo RTP verified |
 | LuCI / uhttpd / SSH | ✅ | HTTP/LuCI login page and SSH reachable over WAN; root password is empty by default |
-| Persistent overlay (`/overlay`) | ✅ | `kernel0_data` UBI `rootfs_data`, auto-created on first boot, writes survive reboot |
-| sysupgrade | 🟡 | Guarded updater implemented (`allow-sysupgrade`, stock `kernel1` protection); disabled by default and not exercised on hardware |
+| Persistent overlay (`/overlay`) | ✅ | 164 MiB `rootfs_data` UBI/UBIFS, auto-ubiformat on first boot (153.5 MiB UBI volume, 139.9 MiB overlay), writes survive reboot |
+| sysupgrade | 🟡 | Single-`kernel` guarded updater implemented (`allow-sysupgrade`, layout/CRC/read-back validation, keeps `BootImageNum=0`); disabled by default and not exercised on hardware |
 | GPON optical / BOB | ⬜ | GN25L95 at I2C `0x51` has no driver; I2C controller driver absent |
 | GPON MAC / uplink | ⬜ | No GPON MAC/TM/NPP/PP/IDM driver; optical uplink not enabled |
 | OMCI | ⬜ | Not implemented; no POTS UNI creation |
 | Temperature / watchdog / I2C | ⬜ | Nodes kept disabled; `syscon-reboot` used for reset; no hardware watchdog |
 
-### Firmware artifacts (2026-12-23, ImmortalWrt 25.12.2)
+### Firmware artifacts (2026-12-24, ImmortalWrt 25.12.2, 6-MTD)
 
 ```text
-immortalwrt-sanechips-generic-skyworth_sk-d743s-initramfs.uImage
-  12,702,272 B  sha256 eb8fb186ed0c21ff4708bc81c9ebf50e9092e8aa40472740375995e4c6a47739
-immortalwrt-sanechips-generic-skyworth_sk-d743s-squashfs-sysupgrade.bin
-  22,876,441 B  sha256 627d568a397db04cf31dde8557a9e51aa410738eb4978b65fadbecbf6e72769d
+sk-d743s-6mtd.uImage (6-MTD slot image)
+  12,699,740 B  sha256 56cce36e8355bd8ee18aae72cf8f281c201bdff9f89ab1372ecaa7f190bf172a
 ```
 
-- `sk_slot.py check` on the initramfs image: `OK: version=OWRT timestamp=20260906080336 total=0xc1d240 uimage=0xc1d060 uimage_crc=0xd5ae76c4 header_crc=0x2fe6e6f3 load/entry=0x48008000`.
-- `mtd write` of this image to `kernel0` and `mtd verify` passed on the unit (`Success`, MD5 `6176427541337293397e033080cd5953`), and the device booted from slot 0 after reboot.
-- The `squashfs-sysupgrade.bin` tar contains `sysupgrade-skyworth_sk-d743s/{CONTROL,kernel,root}`. Its `kernel` member is byte-identical to the standalone initramfs slot image; the squashfs `root` member is carried but not mounted by the stock U-Boot boot path (persistence comes from the `kernel0_data` UBI overlay).
-- Stock `kernel1` remained byte-identical throughout (`/dev/mtd3` SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`); `others` is `BootImageNum=0x00000000`.
+- `sk_slot.py check`: `OK: version=OWRT timestamp=20260906080336 total=0xc1c85c uimage=0xc1c67c uimage_crc=0xebbbe690 header_crc=0xf22eea13 load=0x48008000 entry=0x48008000`.
+- The image was first flashed and verified on 6-MTD OpenWrt, then written to slot 0 from the stock firmware over the network-only path on 2026-12-24: `0xc20000` bytes were erased/written on NAND (including `0xff` block-alignment padding, padded SHA-256 `aed1bf2f388a5d5a179bae6770876b240cb4cabd48dcb2e346eb1e90d777400f`), and the read-back SHA-256 matched. After reboot, 6-MTD OpenWrt, the UBI overlay, FXS and PBX extension 2001 all worked.
+- The `squashfs-sysupgrade.bin` tar is still produced by the build and contains `sysupgrade-skyworth_sk-d743s/{CONTROL,kernel,root}`. Its `kernel` member is byte-identical to the standalone initramfs slot image; the squashfs `root` member is carried but not mounted by the stock U-Boot boot path (persistence comes from the `rootfs_data` UBI overlay). Artifacts currently in the build tree may correspond to the temporary recovery-helper build; the stable image is identified by the local private archive checksum.
+- Stock `kernel1` raw bytes remain byte-identical at the merged `kernel` partition `+0x2000000` (SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`), but it is no longer a separate MTD/recovery slot; `others` holds `BootImageNum=0x00000000`.
 
 ## Flashing and recovery
 
-### Stock-to-custom lossless upgrade path
+### Stock-to-custom zero-disassembly upgrade path (validated on hardware 2026-12-24)
 
-A lossless/zero-disassembly upgrade path from the stock firmware (for example through the stock Web UI) is **still under investigation and has not been documented or validated yet** (the local `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` research note is pending). Do not assume the stock Web upgrade accepts an OpenWrt image or that `siupgrade` can be used safely. The only confirmed installation route is the UART/U-Boot/TFTP path below.
+Upgrading from the stock firmware to 6-MTD OpenWrt has been validated end-to-end via route A, without relying on the stock Web firmware-upgrade package and without rewriting the stock U-Boot:
 
-### Verified installation flow (slot 0)
+1. In a stock Web administrator session, submit the Telnet configuration page to enable LAN Telnet (LAN port 23 only, WAN Telnet off); log in to the stock shell over Telnet and escalate to root.
+2. Transfer the 6-MTD slot image, padded to a 128 KiB erase-block boundary, to `/tmp` on the device and verify its SHA-256.
+3. On the stock `kernel0` (raw slot 0 at `0x00200000`), erase/write only the blocks covered by the image (currently 97 blocks = `0xc20000` bytes), then read back and verify SHA-256/slot header.
+4. Unmount the stock JFFS2 mounts on the tail partitions first, then erase the six stock partitions `phoneapp`, `phoneapp1`, `osgi`, `osgi1`, `plugin_data` and `awifi` (164 MiB total) and confirm the whole range is `0xff`, so the first OpenWrt boot's preinit can auto-`ubiformat` the 164 MiB `rootfs_data`.
+5. Read the first 128 KiB of `others`, change **only** the `BootImageNum` byte at offset 22 from `'1'` to `'0'`, write the block back, verify it, then `sync; reboot`.
+6. U-Boot loads 6-MTD OpenWrt from slot 0 and runs one automatic `saveenv` into the single 128 KiB env block at `mtd1+0x180000`. The first boot formats `rootfs_data` as UBI/UBIFS; to keep existing OpenWrt configuration/PBX credentials, restore the old overlay's configs, credentials and firmware files into the new `/overlay` and reboot.
 
-1. Connect the UART (`115200 8N1`), power-cycle, and send **CR** during the 1-second U-Boot countdown to enter the passwordless `=>` prompt. On the `stock` U-Boot, leave `env` unchanged in RAM only:
-   - `setenv ipaddr <device-ip>`, `setenv serverip <tftp-server-ip>`, `setenv netmask 255.255.255.0` (do **not** `saveenv()`).
-2. Load the slot image into RAM over TFTP and boot it without writing flash:
-   - `tftp 0x44000000 immortalwrt-sanechips-generic-skyworth_sk-d743s-initramfs.uImage`
-   - `bootm 0x440001e0`
-   This RAM-boot path was validated with the final image and with the stock `kernel1` slot image.
-3. From the running Linux environment (RAM-booted OpenWrt initramfs), verify the image and keep a full stock backup available. Confirm `kernel1` (`/dev/mtd3`) still matches the stock hash.
-4. Write the verified slot image to the inactive slot 0:
-   - `mtd write <image> kernel0`
-   - `mtd verify` must succeed (current image MD5 `6176427541337293397e033080cd5953`).
-5. Update **only the first 128 KiB block of `others`**, changing the 8 hex digits of `BootImageNum=0x00000001` to `0x00000000` while preserving every other byte; write that block to `others` and read it back. Do not use stock `siupgrade switchver` and do not touch `u-boot`, `kernel1`, `parameter_tags`, `wlan` or other calibration/config partitions.
-6. Reboot. U-Boot selects slot 0. The first switch triggers an automatic `saveenv` into the single 128 KiB env block at `mtd1+0x180000`; ensure stable power. On first boot, `/lib/preinit/81_sk_overlay` formats blank `kernel0_data` as UBI and mounts `/overlay`.
+This path only writes the `kernel0` slot (front ~12.7 MiB of `kernel`), the first block of `others`, and the stock tail application partitions; it does not write `u-boot`, `parameter_tags`, or `wlan`, and keeps the stock `kernel1` bytes at `kernel+0x2000000`. The full research notes, commands and logs live locally under `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` and `logs/flash/15*–18*` (not part of this public repository).
+
+### Alternative installation flow (UART / U-Boot / TFTP)
+
+1. Connect the UART (`115200 8N1`), power-cycle, and send **CR** during the 1-second U-Boot countdown to enter the passwordless `=>` prompt. Set networking in RAM only and do **not** `saveenv()`: `setenv ipaddr <device-ip>`, `setenv serverip <tftp-server-ip>`, `setenv netmask 255.255.255.0`.
+2. Load the slot image into RAM over TFTP and boot it without writing flash: `tftp 0x44000000 <uImage>` then `bootm 0x440001e0` (slot images carry their own `+0x1e0` uImage).
+3. From the RAM-booted OpenWrt initramfs, verify that a full stock backup is available. For the 6-MTD layout, write the 6-MTD image to the front of slot 0 (the 64 MiB `kernel` partition or the start of stock `kernel0`); the image must be ≤32 MiB. Erase the stock tail partitions so `rootfs_data` is blank and preinit can auto-format it.
+4. Change `BootImageNum` to `0` in the first 128 KiB block of `others` (only the last hex digit byte at offset 22), verify the read-back and reboot. The first slot switch triggers a one-time `saveenv` in the single 128 KiB env block, so keep power stable. On first boot, `/lib/preinit/81_sk_overlay` formats blank `rootfs_data` (164 MiB) as UBI and mounts `/overlay`.
 
 ### Guarded sysupgrade (implemented but disabled)
 
-`target/linux/sanechips/base-files/lib/upgrade/platform.sh` implements SK-D743S guard logic: MTD layout check (`kernel0`, `kernel0_data`, `kernel1`, `others`), slot header/uImage CRC validation, mirroring U-Boot's active-slot/fallback selection, writing only the inactive slot, full read-back validation, and finally updating only the `BootImageNum` value in the first 128 KiB block of `others`.
+`target/linux/sanechips/base-files/lib/upgrade/platform.sh` implements the SK-D743S 6-MTD guard logic: check the `kernel` 64 MiB, `others`, and `rootfs_data` geometry plus 128 KiB erase block; validate slot header magic/length/header CRC/uImage CRC and require the slot image total to be ≤32 MiB; extract the `kernel` member from the sysupgrade tar, write it to the single `kernel` partition with `mtd write`, verify by reading back from NAND, keep `BootImageNum=0`, and reboot.
 
 - Flashing is **locked off by default**: without `/etc/sk-d743s/allow-sysupgrade`, `platform_check_image` returns `74` (cannot be forced with `-F`) and `platform_do_upgrade` refuses without writing flash.
-- Overwriting the stock `kernel1` fallback slot additionally requires `/etc/sk-d743s/allow-overwrite-stock`; otherwise it is refused even when `allow-sysupgrade` exists.
-- The layout guard was tested on the device (`LAYOUT_OK`), but the guarded write/switch path has **not been enabled or exercised end-to-end on hardware**. Current slot 0 updates were performed with the manual `mtd` flow above.
-- Even with guards enabled, there is no bootcount/panic fallback; bad magic/CRC causes U-Boot to retry the other slot once, but a hung/panicking kernel requires serial recovery.
+- The layout guard was verified on the device (`LAYOUT_OK`), but the guarded write path has **not been enabled or exercised end-to-end on hardware**. Current updates were performed through the manual/research flow above.
+- The single-`kernel` layout has no OpenWrt dual-slot A/B or bootcount/health fallback; U-Boot only reads slots 0/1 at fixed offsets and retries the other slot once on an invalid image, so a hung/panicking kernel still requires serial recovery.
 
 ### Recovery
 
 - **Enter U-Boot CLI**: serial 115200 8N1, send CR within the 1-second countdown. There is no password.
-- **RAM-boot without writing flash**: `tftp 0x44000000 <slot-image-or-slot1-image>` then `bootm 0x440001e0` (slot images carry their own `+0x1e0` uImage). The stock `kernel1` slot can also be loaded to RAM and booted for recovery; `help mtddebug` and a read-only `mtddebug read other` were verified in the U-Boot CLI (write syntax was not exercised).
-- **Return to stock slot 1**: write back the first 128 KiB block of `others` with `BootImageNum=0x00000001` (from the offline backup, or generated with `sk_slot.py others-set`), or restore the original `others` partition, then reset. The stock `kernel1` partition is still intact.
+- **RAM-boot without writing flash**: `tftp 0x44000000 <slot-image-or-stock-slot1-image>` then `bootm 0x440001e0` (slot images carry their own `+0x1e0` uImage). A read-only `mtddebug read other` was verified in the U-Boot CLI (write syntax was not exercised).
+- **Returning to stock**: a complete stock restore requires writing back stock `kernel0`/`kernel1`/`others` plus the `usercfg`/`middleware`/`phoneapp`/`osgi`/`plugin_data`/`awifi` data partitions (full stock backups are kept locally and privately); a temporary recovery-helper image was used on hardware to restore every partition. Only changing `BootImageNum` back to `1` makes U-Boot select the stock `kernel1` bytes still present in slot 1, but because 6-MTD OpenWrt reclaimed the tail application/data partitions as `rootfs_data`, that alone does not restore the complete stock application data.
 - **Safety limits**: `mtd1`/bootloader is never written by this port and must not be erased (corruption requires an external SPI NAND programmer and the offline backup). The U-Boot environment is a single 128 KiB block with no backup; avoid power loss during the first `saveenv` and keep `mtd1` backed up. Do not use `nand scrub`; avoid stock upgrade commands with side effects (`siupgrade switchver`, `fw_flashing`).
 
 ## Issues and unimplemented features
 
 - **GPON / OMCI / laser**: the ZX279128S GPON MAC/TM/NPP/PP/IDM, OMCI and GN25L95 BOB (I2C `0x51`, no I2C driver either) are not implemented. GPON is disabled by policy, the optical uplink is not used, and no laser/TX arm or OLT registration was performed. The gateway currently routes through LAN4-as-WAN only.
-- **Stock-to-custom lossless upgrade**: not yet researched/validated; the pending research must not be treated as a usable flashing method.
+- **Stock-to-custom upgrade**: route A was validated on hardware on 2026-12-24; before upgrading directly from stock, the stock tail partitions must be unmounted/erased so `rootfs_data` is blank, otherwise 6-MTD preinit will not auto-format it. The first slot switch still carries the single env-block `saveenv` power-loss risk.
 - **USB DWC2**: probe fails with `Bad value for GSNPSID: 0x00000000` (clock/reset/PHY investigation pending). xHCI root hubs register, but no USB peripheral/U-disk test is recorded.
 - **LEDs not persisted**: the GPIO mapping is confirmed (2026-12-24), but no `gpio-leds` node or default trigger configuration exists in DTS/board.d yet. Only GPIO6/40/41/53 are fitted LEDs; the `phone`/`USB1`/`USB2` pads are unpopulated and their exact GPIO pairing is unknown.
 - **Buttons**: four input GPIO candidates (49/62/15/21) are unconfirmed in role/polarity; the GPIO driver supports no interrupts, so any future key support must be polled.
-- **Guarded sysupgrade disabled**: `/etc/sk-d743s/allow-sysupgrade` is absent by default; stock `kernel1` overwrite also requires `/etc/sk-d743s/allow-overwrite-stock`. No two-slot OpenWrt A/B or bootcount/health fallback exists; kernel hang/panic recovery remains manual via UART.
+- **Guarded sysupgrade disabled**: `/etc/sk-d743s/allow-sysupgrade` is absent by default; the single-`kernel` layout has no OpenWrt dual-slot A/B or bootcount/health fallback, so kernel hang/panic recovery remains manual via UART.
 - **Security defaults**: root password is empty (OpenWrt default) and the default Wi-Fi APs (`ImmortalWrt`) are open. `99-sk-wan-access` intentionally exposes SSH/LuCI on the WAN interface. Set a root password, enable WPA2/3 and restrict WAN management before deployment.
 - **VoIP/PBX credentials**: real PBX credentials are device-local in `/etc/asterisk/pjsip-credentials.conf` (`root:asterisk 0640`, included by `/etc/asterisk/pjsip.conf`), preserved by `keep.d`; the repository package ships only a placeholder file and must never contain real credentials. The local softphone endpoint 1001 and PBX extension 2001 exist; change default local credentials and configure any external SIP trunk separately. The PBX's `*43` feature returned an immediate `BYE` (cause 16) during testing, so sustained PBX echo media was not validated; registration, Digest auth, outbound INVITE/ACK, inbound `2001` ringing, local 600 Echo RTP (150/150 matched) and the user's real-handset FXS test passed.
 - **Other unimplemented peripherals**: I2C controllers, temperature sensor and watchdog remain disabled/absent; `syscon-reboot` handles reboot.
@@ -312,8 +306,9 @@ A lossless/zero-disassembly upgrade path from the stock firmware (for example th
   - `port-sk-d743s/SLOT-B-PRELIM.md` — initial slot header/U-Boot evidence
   - `port-sk-d743s/SLOT-B-SAFE-BOOT.md` — slot format, safe A/B analysis and recovery
   - `port-sk-d743s/rea/REA-FINDINGS.md`, `port-sk-d743s/rea/CONSOLE-REA.md` — reverse-engineering evidence and console fix analysis
-  - `port-sk-d743s/PORT-PLAN.md` — porting log, including network/UBI overlay, FXS/PBX extension 2001 and the 2026-12-24 LED confirmation
-  - `sk-d743s-port` — current build tree (`sk-d743s-port` branch, commits through `e3304ae`); `sk-d743s-slotb` — prototype branch (`1b4e3d7`)
+  - `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` — stock Web/Telnet zero-disassembly upgrade route research and risk review
+  - `port-sk-d743s/PORT-PLAN.md` — porting log, including network/UBI overlay, FXS/PBX extension 2001, 7/6-MTD re-layout, stock restore and the 2026-12-24 LED confirmation
+  - `sk-d743s-port` — current build tree (`sk-d743s-port` branch, commits through `09268ed`); `sk-d743s-slotb` — prototype branch (`1b4e3d7`)
 - [alkaid-ops/immortalwrt](https://github.com/alkaid-ops/immortalwrt) — ImmortalWrt fork base
 - [OpenWrt PR #25469 — ZTE ZX279128S target and drivers](https://github.com/openwrt/openwrt/pull/25469) — ZX279128S platform/clock/GPIO/PCIe/SPI/Ethernet reference
 - [Zlion-Y/zte-e2631-openwrt](https://github.com/Zlion-Y/zte-e2631-openwrt) — same-SoC reference port and 6.12 backport notes
