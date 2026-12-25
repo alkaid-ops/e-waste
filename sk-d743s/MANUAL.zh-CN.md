@@ -70,14 +70,14 @@
 
 ### 2.1 镜像与校验
 
-本教程使用 6-MTD 槽镜像（从 `sk-d743s-port` 分支 commit `6aa203f` 构建的 initramfs 槽镜像）：
+本教程使用 6-MTD 槽镜像（从 `sk-d743s-port` 分支 commit `33ecce5` 构建的 initramfs 槽镜像）：
 
 ```text
 文件名（本地任选）：sk-d743s-6mtd.uImage
-大小：12,702,500 B（0xc1d324）
-SHA-256：c781252fb1cc9a16403a1cad429d2f88c42228dcb16677a36f19928f972e5f93
+大小：12,706,628 B（0xc1e344）
+SHA-256：f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c
 Web/LuCI 升级包：sk-d743s-6mtd-sysupgrade.bin（22,886,681 B）
-  SHA-256：eab4ed13424bfae502201164390e96dbabcd746c92cdef6a4aff83622ef4c5bd
+  SHA-256：f4ab7cc1d433812a134415c0ef6e9d3429a32036979dd762607bf88756c724ae
 ```
 
 验证槽头/CRC：
@@ -85,8 +85,8 @@ Web/LuCI 升级包：sk-d743s-6mtd-sysupgrade.bin（22,886,681 B）
 ```bash
 python3 target/linux/sanechips/image/sk_slot.py check sk-d743s-6mtd.uImage
 # 期望：
-# OK: version=OWRT timestamp=20260906080336 total=0xc1d324 uimage=0xc1d144
-#     uimage_crc=0x1fbd9a2d header_crc=0x1d6a13a5 load=0x48008000 entry=0x48008000
+# OK: version=OWRT timestamp=20260906080336 total=0xc1e344 uimage=0xc1e164
+#     uimage_crc=0xbcfa5a04 header_crc=0x18142452 load=0x48008000 entry=0x48008000
 sha256sum sk-d743s-6mtd.uImage
 ```
 
@@ -97,7 +97,7 @@ python3 - <<'PY'
 from pathlib import Path
 src = Path('sk-d743s-6mtd.uImage')
 b = src.read_bytes()
-assert len(b) == 12702500, len(b)
+assert len(b) == 12706628, len(b)
 assert (len(b) % 16) == 12
 pad = ((len(b) + 131071) // 131072) * 131072
 out = b + b'\xff' * (pad - len(b))
@@ -106,12 +106,12 @@ print('image', len(b), 'padded', len(out), hex(len(out)))
 PY
 sha256sum sk-d743s-6mtd.uImage sk-d743s-6mtd-pad.bin
 # 期望：
-# c781252fb1cc9a16403a1cad429d2f88c42228dcb16677a36f19928f972e5f93  sk-d743s-6mtd.uImage
-# cd2b124683be55582dd52b7ca58145d0abb160d3ccb37be960c5e17bbe7de3cb  sk-d743s-6mtd-pad.bin
+# f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c  sk-d743s-6mtd.uImage
+# 63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9  sk-d743s-6mtd-pad.bin
 ```
 
-> 本仓库不分发镜像二进制；自行构建时请确保设备 profile 为 `skyworth_sk-d743s` 且源码包含 `6aa203f`（在 6-MTD/Web sysupgrade 基础上新增 FXS FSK Caller ID）。
-> 说明：6-MTD 布局与 Web/LuCI sysupgrade 路径已于 2026-12-25 在上一构建 `1af4055` 上实机验证；当前 `6aa203f` 构建只新增 FSK Caller ID 逻辑（PCM 回读波形已解码为有效 MDMF，话机自动校时待白天实机通话验证），槽格式与升级路径不变。**槽镜像哈希不符则不要继续。**
+> 本仓库不分发镜像二进制；自行构建时请确保设备 profile 为 `skyworth_sk-d743s` 且源码包含 `33ecce5`（在 6-MTD/Web sysupgrade 基础上新增 FXS FSK Caller ID）。
+> 说明：6-MTD 布局与 Web/LuCI sysupgrade 路径已于 2026-12-25 在上一构建 `1af4055` 上实机验证；当前 `33ecce5` 构建只新增多标准 FSK Caller ID 逻辑（PCM 回读波形已解码为有效 MDMF，话机自动校时待白天实机通话验证），槽格式与升级路径不变。**槽镜像哈希不符则不要继续。**
 
 ### 2.2 主机、网络与供电
 
@@ -256,7 +256,7 @@ df -h /tmp
 期望：
 
 - 大小 `12713984` 字节
-- SHA-256 `cd2b124683be55582dd52b7ca58145d0abb160d3ccb37be960c5e17bbe7de3cb`
+- SHA-256 `63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9`
 - `/tmp`（tmpfs，约 80 MiB）剩余空间足够；后续及时删除回读临时文件。
 
 > 注意：原厂 wget 即使成功也可能打印 `G.content_len=...`；不要只看 `-q` 是否报错，务必核对大小与 SHA-256。
@@ -300,7 +300,7 @@ nandwrite -p -s 0 /dev/mtd3 /tmp/sk-slot-6mtd-pad.bin
 
 mtd_debug read /dev/mtd3 0 12713984 /tmp/k0-rb.bin
 sha256sum /tmp/k0-rb.bin
-# 必须为：cd2b124683be55582dd52b7ca58145d0abb160d3ccb37be960c5e17bbe7de3cb
+# 必须为：63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9
 
 mtd_debug read /dev/mtd3 0 64 /tmp/k0-head2.bin
 od -An -tx1 -v /tmp/k0-head2.bin
@@ -533,7 +533,7 @@ asterisk -rx 'en75xx show lines'
 
 `platform.sh` 检查 `kernel` 64 MiB、`others`、`rootfs_data` 几何与 128 KiB 擦除块；校验槽头 magic/长度/CRC 与 uImage CRC，要求镜像 ≤32 MiB；从 sysupgrade tar 提取 `kernel` 写入单个 `kernel` 分区，NAND 回读校验；`BootImageNum` 已为 0 时不重写 `others`；`rootfs_data` overlay/配置保留。
 
-- **Web/LuCI 升级已实机验证（2026-12-25，`1af4055` 构建）**：LuCI 上传 `sk-d743s-6mtd-sysupgrade.bin` 到 `/tmp/firmware.bin`，`sysupgrade --test` 与 `system.validate_firmware_image` 通过（`valid:true`、`allow_backup:true`），经 LuCI RPC 执行 `/sbin/sysupgrade /tmp/firmware.bin` 成功。串口输出 `SK-D743S: writing single kernel partition (12700516 bytes)`、`kernel written and verified; BootImageNum=0`；重启后 overlay 标记、Asterisk 配置哈希、PBX 2001、FXS、`LAYOUT_OK` 保持正常。入口：LuCI「系统 → 备份/升级固件」，默认勾选保留设置。当前 `6aa203f` 构建仅新增 FSK Caller ID，槽/升级格式不变。
+- **Web/LuCI 升级已实机验证（2026-12-25，`1af4055` 构建）**：LuCI 上传 `sk-d743s-6mtd-sysupgrade.bin` 到 `/tmp/firmware.bin`，`sysupgrade --test` 与 `system.validate_firmware_image` 通过（`valid:true`、`allow_backup:true`），经 LuCI RPC 执行 `/sbin/sysupgrade /tmp/firmware.bin` 成功。串口输出 `SK-D743S: writing single kernel partition (12700516 bytes)`、`kernel written and verified; BootImageNum=0`；重启后 overlay 标记、Asterisk 配置哈希、PBX 2001、FXS、`LAYOUT_OK` 保持正常。入口：LuCI「系统 → 备份/升级固件」，默认勾选保留设置。当前 `33ecce5` 构建仅新增多标准 FSK Caller ID，槽/升级格式不变。
 - 无 `allow-sysupgrade` 锁；单 `kernel` 布局无 A/B/bootcount 回退。
 
 ---
@@ -596,9 +596,9 @@ PBX 真实密码只保存在设备本地 `/etc/asterisk/pjsip-credentials.conf`�
 
 ## 12. 附录：分区与校验值速查
 
-- 6-MTD 槽镜像：`sk-d743s-6mtd.uImage`，12,702,500 B，SHA-256 `c781252fb1cc9a16403a1cad429d2f88c42228dcb16677a36f19928f972e5f93`
-- 槽镜像填充至 `0xc20000`（12,713,984 B）：SHA-256 `cd2b124683be55582dd52b7ca58145d0abb160d3ccb37be960c5e17bbe7de3cb`
-- Web/LuCI sysupgrade 包：`sk-d743s-6mtd-sysupgrade.bin`，22,886,681 B，SHA-256 `eab4ed13424bfae502201164390e96dbabcd746c92cdef6a4aff83622ef4c5bd`
+- 6-MTD 槽镜像：`sk-d743s-6mtd.uImage`，12,706,628 B，SHA-256 `f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c`
+- 槽镜像填充至 `0xc20000`（12,713,984 B）：SHA-256 `63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9`
+- Web/LuCI sysupgrade 包：`sk-d743s-6mtd-sysupgrade.bin`，22,886,681 B，SHA-256 `f4ab7cc1d433812a134415c0ef6e9d3429a32036979dd762607bf88756c724ae`
 - 原厂 U-Boot：`/dev/mtd0`（6-MTD 下），SHA-256 `6a81ca600e8c9aae516f89eff234f63054c60f4c06e41c9de544b6f73aa48055`
 - 原厂 `kernel1` 原始字节切片（合并 `kernel` 分区 `+0x2000000`，32 MiB）：SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`
 - 全 `0xff` 的 2 MiB 块 SHA-256：`4bda3a28f4ffe603c0ec1258c0034d65a1a0d35ab7bd523a834608adabf03cc5`

@@ -101,7 +101,7 @@ Both stock slots and OpenWrt slot images use the same wrapper:
 
 - The uImage at `+0x1e0` is a standard Legacy uImage (`os=Linux`, `arch=ARM`, `type=Kernel`, `comp=none`). Normal slots use Load/Entry `0x40008000`; the OpenWrt initramfs RAM-boot image uses **`0x48008000`** because loading at `0x40008000` would overwrite U-Boot network buffers around `0x41000000`/`0x41800000`. The working boot path copies the uImage to `0x48008000`.
 - `target/linux/sanechips/image/sk_slot.py` implements `pack`, `check`, `info`, `others-get` and `others-set`. For OpenWrt it generates the `OWRT` header from the stock `kernel1` template; the regenerated stock `V1.1.0` header matches `mtd6.bin[0:0x1e0]` byte-for-byte, and `others-set` changes only the 8 hex digits of `BootImageNum`.
-- The OpenWrt-only 6-MTD layout merges the former 32 MiB `kernel0` and 32 MiB `kernel1` into one 64 MiB `kernel` partition; U-Boot still scans raw slot 0 (`0x00200000`) and slot 1 (`0x02200000`) at their fixed offsets and reads the slot 0 image from `+0x1e0` at the partition front. The slot image must stay within 32 MiB (currently 12,702,500 B for the 6-MTD image) so it does not overwrite the preserved stock slot 1 raw bytes at `kernel+0x2000000` (called `kernel1` only in the stock layout; 6-MTD has no separate `kernel1` partition).
+- The OpenWrt-only 6-MTD layout merges the former 32 MiB `kernel0` and 32 MiB `kernel1` into one 64 MiB `kernel` partition; U-Boot still scans raw slot 0 (`0x00200000`) and slot 1 (`0x02200000`) at their fixed offsets and reads the slot 0 image from `+0x1e0` at the partition front. The slot image must stay within 32 MiB (currently 12,706,628 B for the 6-MTD image) so it does not overwrite the preserved stock slot 1 raw bytes at `kernel+0x2000000` (called `kernel1` only in the stock layout; 6-MTD has no separate `kernel1` partition).
 
 ### Stock partitions (15 Linux MTDs, all erase blocks 128 KiB)
 
@@ -130,7 +130,7 @@ A full read-only backup (two full 256 MiB data dumps, a 285,212,672-byte OOB-inc
 | MTD | Name | Offset | Size | Notes |
 | ---: | --- | ---: | ---: | --- |
 | mtd0 | `u-boot` | `0x00000000` | 2 MiB | Stock bootloader, read-only, never written (SHA-256 `6a81ca60...`) |
-| mtd1 | `kernel` | `0x00200000` | 64 MiB | Merged former `kernel0`+`kernel1`; U-Boot still reads the slot 0 image from `+0x1e0` at the partition front (current 6-MTD image 12,702,500 B); stock `kernel1` raw bytes preserved at `+0x2000000` (SHA-256 `c920e70e...`) |
+| mtd1 | `kernel` | `0x00200000` | 64 MiB | Merged former `kernel0`+`kernel1`; U-Boot still reads the slot 0 image from `+0x1e0` at the partition front (current 6-MTD image 12,706,628 B); stock `kernel1` raw bytes preserved at `+0x2000000` (SHA-256 `c920e70e...`) |
 | mtd2 | `others` | `0x04200000` | 6 MiB | `BootImageNum=0x00000000`; slot switching changes only the byte at offset 22 in the first 128 KiB block |
 | mtd3 | `parameter_tags` | `0x04800000` | 4 MiB | Factory MAC base at `0x3c18b2` (LAN) and base+1 (WAN) via `nvmem-layout`/`mac-base`; read-only |
 | mtd4 | `wlan` | `0x05800000` | 4 MiB | Wi-Fi calibration source, mounted read-only on demand by the firmware hotplug helper |
@@ -164,7 +164,7 @@ Port commit history on `sk-d743s-port` (above base ImmortalWrt `v25.12.2`, commi
 | `adcb90d` | Phase 1: OpenWrt-only 7-MTD layout, tail merged into 164 MiB UBI `rootfs_data` |
 | `09268ed` | Phase 2: merge `kernel0`+`kernel1` into 64 MiB `kernel`, final 6-MTD layout |
 | `1af4055` | Enable 6-MTD sysupgrade and LuCI Web upgrade |
-| `6aa203f` | FXS FSK Caller ID after first ring (current) |
+| `33ecce5` | FXS FSK Caller ID after first ring (current) |
 
 A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot packer and guarded A/B sysupgrade logic; it was integrated into `sk-d743s-port`.
 
@@ -243,14 +243,14 @@ A prototype branch `sk-d743s-slotb` (`1b4e3d7`) contains the original 0x1e0 slot
 
 ```text
 sk-d743s-6mtd.uImage (6-MTD slot image)
-  12,702,500 B  sha256 c781252fb1cc9a16403a1cad429d2f88c42228dcb16677a36f19928f972e5f93
+  12,706,628 B  sha256 f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c
 sk-d743s-6mtd-sysupgrade.bin (Web/LuCI sysupgrade tar)
-  22,886,681 B  sha256 eab4ed13424bfae502201164390e96dbabcd746c92cdef6a4aff83622ef4c5bd
+  22,886,681 B  sha256 f4ab7cc1d433812a134415c0ef6e9d3429a32036979dd762607bf88756c724ae
 ```
 
-- `sk_slot.py check`: `OK: version=OWRT timestamp=20260906080336 total=0xc1d324 uimage=0xc1d144 uimage_crc=0x1fbd9a2d header_crc=0x1d6a13a5 load=0x48008000 entry=0x48008000`.
-- The 6-MTD + Web/LuCI sysupgrade path was verified on hardware on 2026-12-25 with the `1af4055` build (12,700,516 B, `74ae8250...`): manual `kernel` flash/read-back, LuCI upload, `sysupgrade --test` and actual upgrade succeeded (serial: `writing single kernel partition (12700516 bytes)`, `kernel written and verified; BootImageNum=0`), preserving the overlay/config/PBX 2001 and `LAYOUT_OK`. The current `6aa203f` build only adds FXS FSK Caller ID logic; its FSK waveform was decoded from PCM RX logic as valid MDMF, while phone auto-time-sync awaits a daytime hardware call test; this exact image has not been reflashed yet.
-- The `squashfs-sysupgrade.bin` tar contains `sysupgrade-skyworth_sk-d743s/{CONTROL,kernel,root}`. Its `kernel` member is byte-identical to the standalone initramfs slot image (SHA-256 `c781252f...`); the squashfs `root` member is carried but not mounted by the U-Boot boot path (persistence comes from the `rootfs_data` UBI overlay). Web upgrade entry: LuCI System → Backup/Flash Firmware, keep-settings checked by default.
+- `sk_slot.py check`: `OK: version=OWRT timestamp=20260906080336 total=0xc1e344 uimage=0xc1e164 uimage_crc=0xbcfa5a04 header_crc=0x18142452 load=0x48008000 entry=0x48008000`.
+- The 6-MTD + Web/LuCI sysupgrade path was verified on hardware on 2026-12-25 with the `1af4055` build (12,700,516 B, `74ae8250...`): manual `kernel` flash/read-back, LuCI upload, `sysupgrade --test` and actual upgrade succeeded (serial: `writing single kernel partition (12700516 bytes)`, `kernel written and verified; BootImageNum=0`), preserving the overlay/config/PBX 2001 and `LAYOUT_OK`. The current `33ecce5` build only adds FXS multi-standard FSK Caller ID logic; its FSK waveform was decoded from PCM RX logic as valid MDMF, while phone auto-time-sync awaits a daytime hardware call test; this exact image has not been reflashed yet.
+- The `squashfs-sysupgrade.bin` tar contains `sysupgrade-skyworth_sk-d743s/{CONTROL,kernel,root}`. Its `kernel` member is byte-identical to the standalone initramfs slot image (SHA-256 `f792a099...`); the squashfs `root` member is carried but not mounted by the U-Boot boot path (persistence comes from the `rootfs_data` UBI overlay). Web upgrade entry: LuCI System → Backup/Flash Firmware, keep-settings checked by default.
 - Stock `kernel1` raw bytes remain byte-identical at the merged `kernel` partition `+0x2000000` (SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`), but it is no longer a separate MTD/recovery slot; `others` holds `BootImageNum=0x00000000`.
 
 ## Flashing and recovery
@@ -281,7 +281,7 @@ This path only writes the `kernel0` slot (front ~12.7 MiB of `kernel`), the firs
 
 `target/linux/sanechips/base-files/lib/upgrade/platform.sh` implements the SK-D743S 6-MTD upgrade logic: check `kernel` 64 MiB, `others`, and `rootfs_data` geometry plus 128 KiB erase block; validate slot header magic/length/header CRC/uImage CRC and require slot image total ≤32 MiB; extract the `kernel` member from the sysupgrade tar, write it to the single `kernel` partition, verify by reading back from NAND, rewrite `others` only if `BootImageNum` is not already 0, then reboot. The `rootfs_data` overlay is untouched, preserving configuration.
 
-- **Web/LuCI upgrade verified on hardware (2026-12-25, `1af4055` build)**: upload `sk-d743s-6mtd-sysupgrade.bin` via LuCI to `/tmp/firmware.bin`; `sysupgrade --test` and `system.validate_firmware_image` via `/cgi-bin/luci/admin/ubus` pass (`valid:true`, `allow_backup:true`), then actual `/sbin/sysupgrade /tmp/firmware.bin` via the same LuCI RPC endpoint succeeds. Serial confirmed `SK-D743S: writing single kernel partition (12700516 bytes)` and `kernel written and verified; BootImageNum=0`; after reboot the overlay marker, Asterisk config hashes, PBX extension 2001, FXS, 6-MTD layout and `LAYOUT_OK` all persisted/worked. The current `6aa203f` build only adds FSK Caller ID; slot/upgrade format is unchanged.
+- **Web/LuCI upgrade verified on hardware (2026-12-25, `1af4055` build)**: upload `sk-d743s-6mtd-sysupgrade.bin` via LuCI to `/tmp/firmware.bin`; `sysupgrade --test` and `system.validate_firmware_image` via `/cgi-bin/luci/admin/ubus` pass (`valid:true`, `allow_backup:true`), then actual `/sbin/sysupgrade /tmp/firmware.bin` via the same LuCI RPC endpoint succeeds. Serial confirmed `SK-D743S: writing single kernel partition (12700516 bytes)` and `kernel written and verified; BootImageNum=0`; after reboot the overlay marker, Asterisk config hashes, PBX extension 2001, FXS, 6-MTD layout and `LAYOUT_OK` all persisted/worked. The current `33ecce5` build only adds multi-standard FSK Caller ID; slot/upgrade format is unchanged.
 - No `allow-sysupgrade` lock; validated 6-MTD sysupgrade images are accepted directly.
 - The single-`kernel` layout has no OpenWrt dual-slot A/B or bootcount/health fallback; U-Boot only retries the other slot once on invalid header/uImage CRC, so a hung/panicking kernel still requires serial recovery.
 
@@ -315,7 +315,7 @@ This path only writes the `kernel0` slot (front ~12.7 MiB of `kernel`), the firs
   - `port-sk-d743s/rea/REA-FINDINGS.md`, `port-sk-d743s/rea/CONSOLE-REA.md` — reverse-engineering evidence and console fix analysis
   - `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` — stock Web/Telnet zero-disassembly upgrade route research and risk review
   - `port-sk-d743s/PORT-PLAN.md` — porting log, including network/UBI overlay, FXS/PBX extension 2001, 7/6-MTD re-layout, stock restore and the 2026-12-24 LED confirmation
-  - `sk-d743s-port` — current build tree (`sk-d743s-port` branch, commits through `6aa203f`); `sk-d743s-slotb` — prototype branch (`1b4e3d7`)
+  - `sk-d743s-port` — current build tree (`sk-d743s-port` branch, commits through `33ecce5`); `sk-d743s-slotb` — prototype branch (`1b4e3d7`)
 - [alkaid-ops/immortalwrt](https://github.com/alkaid-ops/immortalwrt) — ImmortalWrt fork base
 - [OpenWrt PR #25469 — ZTE ZX279128S target and drivers](https://github.com/openwrt/openwrt/pull/25469) — ZX279128S platform/clock/GPIO/PCIe/SPI/Ethernet reference
 - [Zlion-Y/zte-e2631-openwrt](https://github.com/Zlion-Y/zte-e2631-openwrt) — same-SoC reference port and 6.12 backport notes

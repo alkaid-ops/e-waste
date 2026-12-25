@@ -70,14 +70,14 @@ English · [简体中文](MANUAL.zh-CN.md) · [One-shot flashing](FLASHING.md)
 
 ### 2.1 Image and Checksums
 
-This guide uses the 6-MTD slot image (initramfs slot image built from `sk-d743s-port` branch commit `6aa203f`):
+This guide uses the 6-MTD slot image (initramfs slot image built from `sk-d743s-port` branch commit `33ecce5`):
 
 ```text
 Local filename: sk-d743s-6mtd.uImage
-Size: 12,702,500 B (0xc1d324)
-SHA-256: c781252fb1cc9a16403a1cad429d2f88c42228dcb16677a36f19928f972e5f93
+Size: 12,706,628 B (0xc1e344)
+SHA-256: f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c
 Web/LuCI sysupgrade package: sk-d743s-6mtd-sysupgrade.bin (22,886,681 B)
-  SHA-256: eab4ed13424bfae502201164390e96dbabcd746c92cdef6a4aff83622ef4c5bd
+  SHA-256: f4ab7cc1d433812a134415c0ef6e9d3429a32036979dd762607bf88756c724ae
 ```
 
 Validate the slot header and CRC32s:
@@ -85,8 +85,8 @@ Validate the slot header and CRC32s:
 ```bash
 python3 target/linux/sanechips/image/sk_slot.py check sk-d743s-6mtd.uImage
 # Expected:
-# OK: version=OWRT timestamp=20260906080336 total=0xc1d324 uimage=0xc1d144
-#     uimage_crc=0x1fbd9a2d header_crc=0x1d6a13a5 load=0x48008000 entry=0x48008000
+# OK: version=OWRT timestamp=20260906080336 total=0xc1e344 uimage=0xc1e164
+#     uimage_crc=0xbcfa5a04 header_crc=0x18142452 load=0x48008000 entry=0x48008000
 sha256sum sk-d743s-6mtd.uImage
 ```
 
@@ -97,7 +97,7 @@ python3 - <<'PY'
 from pathlib import Path
 src = Path('sk-d743s-6mtd.uImage')
 b = src.read_bytes()
-assert len(b) == 12702500, len(b)
+assert len(b) == 12706628, len(b)
 assert (len(b) % 16) == 12
 pad = ((len(b) + 131071) // 131072) * 131072
 out = b + b'\xff' * (pad - len(b))
@@ -106,12 +106,12 @@ print('image', len(b), 'padded', len(out), hex(len(out)))
 PY
 sha256sum sk-d743s-6mtd.uImage sk-d743s-6mtd-pad.bin
 # Expected:
-# c781252fb1cc9a16403a1cad429d2f88c42228dcb16677a36f19928f972e5f93  sk-d743s-6mtd.uImage
-# cd2b124683be55582dd52b7ca58145d0abb160d3ccb37be960c5e17bbe7de3cb  sk-d743s-6mtd-pad.bin
+# f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c  sk-d743s-6mtd.uImage
+# 63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9  sk-d743s-6mtd-pad.bin
 ```
 
-> This repository does not distribute firmware binaries. If you build it yourself, ensure the device profile is `skyworth_sk-d743s` and the source includes commit `6aa203f` (6-MTD/Web sysupgrade plus FXS FSK Caller ID).
-> Note: the 6-MTD layout and Web/LuCI sysupgrade path were verified on hardware on 2026-12-25 with the previous `1af4055` build. The current `6aa203f` build only adds FSK Caller ID logic (PCM RX waveform decoded as valid MDMF; phone auto-time-sync awaits a daytime hardware call test); slot/upgrade format is unchanged. **Do not continue if the image hash does not match.**
+> This repository does not distribute firmware binaries. If you build it yourself, ensure the device profile is `skyworth_sk-d743s` and the source includes commit `33ecce5` (6-MTD/Web sysupgrade plus FXS FSK Caller ID).
+> Note: the 6-MTD layout and Web/LuCI sysupgrade path were verified on hardware on 2026-12-25 with the previous `1af4055` build. The current `33ecce5` build only adds multi-standard FSK Caller ID logic (PCM RX waveform decoded as valid MDMF; phone auto-time-sync awaits a daytime hardware call test); slot/upgrade format is unchanged. **Do not continue if the image hash does not match.**
 
 ### 2.2 Host, Network and Power
 
@@ -256,7 +256,7 @@ df -h /tmp
 Expected:
 
 - Size `12713984` bytes
-- SHA-256 `cd2b124683be55582dd52b7ca58145d0abb160d3ccb37be960c5e17bbe7de3cb`
+- SHA-256 `63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9`
 - `/tmp` (tmpfs, ~80 MiB) has enough free space; remove temporary read-back files promptly.
 
 > The stock wget may print `G.content_len=...` even on success. Always verify both size and SHA-256.
@@ -300,7 +300,7 @@ nandwrite -p -s 0 /dev/mtd3 /tmp/sk-slot-6mtd-pad.bin
 
 mtd_debug read /dev/mtd3 0 12713984 /tmp/k0-rb.bin
 sha256sum /tmp/k0-rb.bin
-# Must equal: cd2b124683be55582dd52b7ca58145d0abb160d3ccb37be960c5e17bbe7de3cb
+# Must equal: 63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9
 
 mtd_debug read /dev/mtd3 0 64 /tmp/k0-head2.bin
 od -An -tx1 -v /tmp/k0-head2.bin
@@ -533,7 +533,7 @@ After first login, immediately set a root password, secure the default open Wi-F
 
 `platform.sh` checks `kernel` 64 MiB, `others`, and `rootfs_data` geometry plus 128 KiB erase block; validates slot magic/length/CRCs and uImage CRC, requires image ≤32 MiB; extracts the `kernel` member from the sysupgrade tar into the single `kernel` partition and verifies by NAND read-back; does not rewrite `others` when `BootImageNum` is already 0; preserves the `rootfs_data` overlay and configuration.
 
-- **Web/LuCI upgrade verified on hardware (2026-12-25, `1af4055` build)**: upload `sk-d743s-6mtd-sysupgrade.bin` to `/tmp/firmware.bin` via LuCI; `sysupgrade --test` and `system.validate_firmware_image` pass (`valid:true`, `allow_backup:true`), then `/sbin/sysupgrade /tmp/firmware.bin` via LuCI RPC succeeds. Serial confirmed `SK-D743S: writing single kernel partition (12700516 bytes)` and `kernel written and verified; BootImageNum=0`; overlay marker, Asterisk config hashes, PBX 2001, FXS and `LAYOUT_OK` all persisted. Entry: LuCI System → Backup/Flash Firmware (keep settings checked by default). The current `6aa203f` build only adds FSK Caller ID; slot/upgrade format is unchanged.
+- **Web/LuCI upgrade verified on hardware (2026-12-25, `1af4055` build)**: upload `sk-d743s-6mtd-sysupgrade.bin` to `/tmp/firmware.bin` via LuCI; `sysupgrade --test` and `system.validate_firmware_image` pass (`valid:true`, `allow_backup:true`), then `/sbin/sysupgrade /tmp/firmware.bin` via LuCI RPC succeeds. Serial confirmed `SK-D743S: writing single kernel partition (12700516 bytes)` and `kernel written and verified; BootImageNum=0`; overlay marker, Asterisk config hashes, PBX 2001, FXS and `LAYOUT_OK` all persisted. Entry: LuCI System → Backup/Flash Firmware (keep settings checked by default). The current `33ecce5` build only adds multi-standard FSK Caller ID; slot/upgrade format is unchanged.
 - No `allow-sysupgrade` lock; single `kernel` layout has no A/B/bootcount fallback.
 
 ---
@@ -596,9 +596,9 @@ Real PBX credentials belong only on the device in `/etc/asterisk/pjsip-credentia
 
 ## 12. Appendix: Partition and Checksum Quick Reference
 
-- 6-MTD slot image: `sk-d743s-6mtd.uImage`, 12,702,500 B, SHA-256 `c781252fb1cc9a16403a1cad429d2f88c42228dcb16677a36f19928f972e5f93`
-- Slot image padded to `0xc20000` (12,713,984 B): SHA-256 `cd2b124683be55582dd52b7ca58145d0abb160d3ccb37be960c5e17bbe7de3cb`
-- Web/LuCI sysupgrade package: `sk-d743s-6mtd-sysupgrade.bin`, 22,886,681 B, SHA-256 `eab4ed13424bfae502201164390e96dbabcd746c92cdef6a4aff83622ef4c5bd`
+- 6-MTD slot image: `sk-d743s-6mtd.uImage`, 12,706,628 B, SHA-256 `f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c`
+- Slot image padded to `0xc20000` (12,713,984 B): SHA-256 `63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9`
+- Web/LuCI sysupgrade package: `sk-d743s-6mtd-sysupgrade.bin`, 22,886,681 B, SHA-256 `f4ab7cc1d433812a134415c0ef6e9d3429a32036979dd762607bf88756c724ae`
 - Stock U-Boot (`/dev/mtd0` in 6-MTD): SHA-256 `6a81ca600e8c9aae516f89eff234f63054c60f4c06e41c9de544b6f73aa48055`
 - Stock `kernel1` raw slice (merged `kernel` `+0x2000000`, 32 MiB): SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`
 - SHA-256 of a 2 MiB all-`0xff` block: `4bda3a28f4ffe603c0ec1258c0034d65a1a0d35ab7bd523a834608adabf03cc5`
