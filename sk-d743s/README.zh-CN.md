@@ -249,7 +249,7 @@ sk-d743s-6mtd-sysupgrade.bin（Web/LuCI sysupgrade tar）
 ```
 
 - `sk_slot.py check`：`OK: version=OWRT timestamp=20260906080336 total=0xc1e344 uimage=0xc1e164 uimage_crc=0xbcfa5a04 header_crc=0x18142452 load=0x48008000 entry=0x48008000`。
-- 6-MTD + Web/LuCI sysupgrade 路径已于 2026-12-25 在 `1af4055` 构建（12,700,516 B，`74ae8250...`）上实机验证：手动写入 `kernel` 回读一致，LuCI 上传、`sysupgrade --test` 与实际升级成功（串口 `writing single kernel partition (12700516 bytes)`、`kernel written and verified; BootImageNum=0`），重启后 overlay/配置/PBX 分机 2001 保留、`LAYOUT_OK`。当前 `33ecce5` 构建仅新增 FXS FSK Caller ID 逻辑（槽格式/升级路径不变），FSK 波形已通过 PCM 回读解码逻辑验证，话机自动校时待白天实机通话验证；当前镜像尚未重新刷机。
+- 6-MTD + Web/LuCI sysupgrade 路径已于 2026-12-25 在 `1af4055` 构建（12,700,516 B，`74ae8250...`）上实机验证：手动写入 `kernel` 回读一致，LuCI 上传、`sysupgrade --test` 与实际升级成功（串口 `writing single kernel partition (12700516 bytes)`、`kernel written and verified; BootImageNum=0`），重启后 overlay/配置/PBX 分机 2001 保留、`LAYOUT_OK`。当前 `33ecce5` 构建仅新增多标准 FXS FSK Caller ID 逻辑（槽格式/升级路径不变）：支持 Bell 202（Bellcore/中国）与 V.23（ETSI/BT）调制、MDMF/SDMF 格式，以及 after-ring / DT-AS / 线路反极+DT-AS / RP-AS 等时序，可在 `/etc/asterisk/en75xx.conf` 用 `cid_standard` 等选项配置（见 `en75xx.conf.sample`）；FSK 波形已通过 PCM 回读逻辑验证，话机自动校时待白天实机通话验证；当前镜像尚未重新刷机。
 - `squashfs-sysupgrade.bin` tar 内含 `sysupgrade-skyworth_sk-d743s/{CONTROL,kernel,root}`；`kernel` 成员与独立 initramfs 槽镜像逐字节一致（SHA-256 `f792a099...`），squashfs `root` 成员只是随 tar 携带，U-Boot 启动路径不会挂载它（持久化由 `rootfs_data` UBI overlay 提供）。Web 升级入口：LuCI「系统 → 备份/升级固件」，默认勾选保留设置。
 - 原厂 `kernel1` 原始字节仍逐字节保留在合并 `kernel` 分区 `+0x2000000` 处（SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`），但不再是独立 MTD/回退槽；`others` 中 `BootImageNum=0x00000000`。
 
