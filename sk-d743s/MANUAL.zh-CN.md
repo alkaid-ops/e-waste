@@ -70,12 +70,14 @@
 
 ### 2.1 镜像与校验
 
-本教程使用已验证的 6-MTD 槽镜像（从 `sk-d743s-port` 分支 commit `09268ed` 构建的 initramfs 槽镜像）：
+本教程使用已验证的 6-MTD 槽镜像（从 `sk-d743s-port` 分支 commit `1af4055` 构建的 initramfs 槽镜像）：
 
 ```text
 文件名（本地任选）：sk-d743s-6mtd.uImage
-大小：12,699,740 B（0xc1c85c）
-SHA-256：56cce36e8355bd8ee18aae72cf8f281c201bdff9f89ab1372ecaa7f190bf172a
+大小：12,700,516 B（0xc1cb64）
+SHA-256：74ae8250c283058bbc019db4a13b3b80f2a61df467501f2ed46317423721a7e5
+Web/LuCI 升级包：sk-d743s-6mtd-sysupgrade.bin（22,876,441 B）
+  SHA-256：0e75eb973f487c4946922203e4968f0726bb43f0b0047f86eb61e25ae9b9ccdf
 ```
 
 验证槽头/CRC：
@@ -83,8 +85,8 @@ SHA-256：56cce36e8355bd8ee18aae72cf8f281c201bdff9f89ab1372ecaa7f190bf172a
 ```bash
 python3 target/linux/sanechips/image/sk_slot.py check sk-d743s-6mtd.uImage
 # 期望：
-# OK: version=OWRT timestamp=20260906080336 total=0xc1c85c uimage=0xc1c67c
-#     uimage_crc=0xebbbe690 header_crc=0xf22eea13 load=0x48008000 entry=0x48008000
+# OK: version=OWRT timestamp=20260906080336 total=0xc1cb64 uimage=0xc1c984
+#     uimage_crc=0x687929cf header_crc=0x2ec0083b load=0x48008000 entry=0x48008000
 sha256sum sk-d743s-6mtd.uImage
 ```
 
@@ -95,7 +97,7 @@ python3 - <<'PY'
 from pathlib import Path
 src = Path('sk-d743s-6mtd.uImage')
 b = src.read_bytes()
-assert len(b) == 12699740, len(b)
+assert len(b) == 12700516, len(b)
 assert (len(b) % 16) == 12
 pad = ((len(b) + 131071) // 131072) * 131072
 out = b + b'\xff' * (pad - len(b))
@@ -104,11 +106,11 @@ print('image', len(b), 'padded', len(out), hex(len(out)))
 PY
 sha256sum sk-d743s-6mtd.uImage sk-d743s-6mtd-pad.bin
 # 期望：
-# 56cce36e8355bd8ee18aae72cf8f281c201bdff9f89ab1372ecaa7f190bf172a  sk-d743s-6mtd.uImage
-# aed1bf2f388a5d5a179bae6770876b240cb4cabd48dcb2e346eb1e90d777400f  sk-d743s-6mtd-pad.bin
+# 74ae8250c283058bbc019db4a13b3b80f2a61df467501f2ed46317423721a7e5  sk-d743s-6mtd.uImage
+# 1c4b86af360afa114e71d50bc0b37e5cddb5421da91d3f1b9a275bdec05ef9c4  sk-d743s-6mtd-pad.bin
 ```
 
-> 本仓库不分发镜像二进制；自行构建时请确保设备 profile 为 `skyworth_sk-d743s` 且源码包含 `09268ed`（6-MTD 布局、单 `kernel` 分区）。**槽镜像哈希不符则不要继续。**
+> 本仓库不分发镜像二进制；自行构建时请确保设备 profile 为 `skyworth_sk-d743s` 且源码包含 `1af4055`（6-MTD 布局、单 `kernel` 分区与 Web sysupgrade 启用）。**槽镜像哈希不符则不要继续。**
 
 ### 2.2 主机、网络与供电
 
@@ -253,7 +255,7 @@ df -h /tmp
 期望：
 
 - 大小 `12713984` 字节
-- SHA-256 `aed1bf2f388a5d5a179bae6770876b240cb4cabd48dcb2e346eb1e90d777400f`
+- SHA-256 `1c4b86af360afa114e71d50bc0b37e5cddb5421da91d3f1b9a275bdec05ef9c4`
 - `/tmp`（tmpfs，约 80 MiB）剩余空间足够；后续及时删除回读临时文件。
 
 > 注意：原厂 wget 即使成功也可能打印 `G.content_len=...`；不要只看 `-q` 是否报错，务必核对大小与 SHA-256。
@@ -297,7 +299,7 @@ nandwrite -p -s 0 /dev/mtd3 /tmp/sk-slot-6mtd-pad.bin
 
 mtd_debug read /dev/mtd3 0 12713984 /tmp/k0-rb.bin
 sha256sum /tmp/k0-rb.bin
-# 必须为：aed1bf2f388a5d5a179bae6770876b240cb4cabd48dcb2e346eb1e90d777400f
+# 必须为：1c4b86af360afa114e71d50bc0b37e5cddb5421da91d3f1b9a275bdec05ef9c4
 
 mtd_debug read /dev/mtd3 0 64 /tmp/k0-head2.bin
 od -An -tx1 -v /tmp/k0-head2.bin
@@ -526,6 +528,15 @@ asterisk -rx 'en75xx show lines'
 
 ---
 
+### 8.3 Web/LuCI 升级（已实机验证）
+
+`platform.sh` 检查 `kernel` 64 MiB、`others`、`rootfs_data` 几何与 128 KiB 擦除块；校验槽头 magic/长度/CRC 与 uImage CRC，要求镜像 ≤32 MiB；从 sysupgrade tar 提取 `kernel` 写入单个 `kernel` 分区，NAND 回读校验；`BootImageNum` 已为 0 时不重写 `others`；`rootfs_data` overlay/配置保留。
+
+- **Web/LuCI 升级已实机验证（2026-12-25）**：LuCI 上传 `sk-d743s-6mtd-sysupgrade.bin` 到 `/tmp/firmware.bin`，`sysupgrade --test` 与 `system.validate_firmware_image` 通过（`valid:true`、`allow_backup:true`），经 LuCI RPC 执行 `/sbin/sysupgrade /tmp/firmware.bin` 成功。串口输出 `SK-D743S: writing single kernel partition (12700516 bytes)`、`kernel written and verified; BootImageNum=0`；重启后 overlay 标记、Asterisk 配置哈希、PBX 2001、FXS、`LAYOUT_OK` 保持正常。入口：LuCI「系统 → 备份/升级固件」，默认勾选保留设置。
+- 无 `allow-sysupgrade` 锁；单 `kernel` 布局无 A/B/bootcount 回退。
+
+---
+
 ## 9. 可选：恢复已有 OpenWrt overlay / PBX/FXS 配置
 
 如果设备此前运行过 OpenWrt 并备份了旧 `/overlay`（包含 `/etc/asterisk/*`、`/etc/config/*`、固件校准/EEPROM 等），在 **6-MTD 新系统首次启动后**可以恢复：
@@ -560,7 +571,7 @@ PBX 真实密码只保存在设备本地 `/etc/asterisk/pjsip-credentials.conf`�
   3. 用本地保存的原厂完整备份逐分区写回（在临时 helper/原厂布局环境中写回 `kernel0`、`kernel1`、`others`、`usercfg`、`middleware`、`phoneapp`、`phoneapp1`、`osgi`、`osgi1`、`plugin_data`、`awifi`），恢复 `others` 的 `BootImageNum=0x00000001`，回读校验后重启。
 - 原厂恢复 helper 镜像与完整分区备份不随本仓库分发，见本地私有 `port-sk-d743s/PORT-PLAN.md`、`logs/flash/13*`、`14*`。
 - **只把 `BootImageNum` 改回 1 不足以完整恢复原厂**：它会让 U-Boot 选中仍保留在槽 1 的原厂 `kernel1` 原始字节，但原厂尾部应用/数据分区已被擦除并成为 `rootfs_data`，需要同时写回备份的数据分区。
-- `platform.sh` 的守卫式 sysupgrade 默认锁定（缺少 `/etc/sk-d743s/allow-sysupgrade` 会被拒绝）；单 `kernel` 布局无 OpenWrt A/B 或健康回退，日常更新需谨慎。
+- `platform.sh` 的 6-MTD sysupgrade/Web 升级已实机验证；单 `kernel` 布局无 OpenWrt A/B 或健康回退，更新需谨慎。
 
 ---
 
@@ -584,8 +595,9 @@ PBX 真实密码只保存在设备本地 `/etc/asterisk/pjsip-credentials.conf`�
 
 ## 12. 附录：分区与校验值速查
 
-- 6-MTD 槽镜像：`sk-d743s-6mtd.uImage`，12,699,740 B，SHA-256 `56cce36e8355bd8ee18aae72cf8f281c201bdff9f89ab1372ecaa7f190bf172a`
-- 槽镜像填充至 `0xc20000`（12,713,984 B）：SHA-256 `aed1bf2f388a5d5a179bae6770876b240cb4cabd48dcb2e346eb1e90d777400f`
+- 6-MTD 槽镜像：`sk-d743s-6mtd.uImage`，12,700,516 B，SHA-256 `74ae8250c283058bbc019db4a13b3b80f2a61df467501f2ed46317423721a7e5`
+- 槽镜像填充至 `0xc20000`（12,713,984 B）：SHA-256 `1c4b86af360afa114e71d50bc0b37e5cddb5421da91d3f1b9a275bdec05ef9c4`
+- Web/LuCI sysupgrade 包：`sk-d743s-6mtd-sysupgrade.bin`，22,876,441 B，SHA-256 `0e75eb973f487c4946922203e4968f0726bb43f0b0047f86eb61e25ae9b9ccdf`
 - 原厂 U-Boot：`/dev/mtd0`（6-MTD 下），SHA-256 `6a81ca600e8c9aae516f89eff234f63054c60f4c06e41c9de544b6f73aa48055`
 - 原厂 `kernel1` 原始字节切片（合并 `kernel` 分区 `+0x2000000`，32 MiB）：SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`
 - 全 `0xff` 的 2 MiB 块 SHA-256：`4bda3a28f4ffe603c0ec1258c0034d65a1a0d35ab7bd523a834608adabf03cc5`

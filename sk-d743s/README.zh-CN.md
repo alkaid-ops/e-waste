@@ -101,7 +101,7 @@ LED 说明：
 
 - `+0x1e0` 处的 uImage 为标准 Legacy uImage（`os=Linux`、`arch=ARM`、`type=Kernel`、`comp=none`）。普通槽 Load/Entry 为 `0x40008000`；OpenWrt initramfs RAM 启动镜像使用 **`0x48008000`**，因为加载到 `0x40008000` 会覆盖 U-Boot 在 `0x41000000`/`0x41800000` 附近的网络缓冲区。实测启动路径会把 uImage 拷到 `0x48008000`。
 - `target/linux/sanechips/image/sk_slot.py` 实现 `pack`、`check`、`info`、`others-get` 和 `others-set`。OpenWrt 用原厂 `kernel1` 槽头模板生成 `OWRT` 头；用原厂 `V1.1.0` 参数重建的槽头与原 `mtd6.bin[0:0x1e0]` 逐字节一致，`others-set` 只修改 `BootImageNum` 的 8 位十六进制数字。
-- OpenWrt-only 6 MTD 布局将原 32 MiB `kernel0` 与 32 MiB `kernel1` 合并为单个 64 MiB `kernel` 分区；U-Boot 仍按原始固定偏移扫描槽 0（`0x00200000`）和槽 1（`0x02200000`），并从合并分区头部的 `+0x1e0` 读取槽 0 镜像。槽镜像必须保持在 32 MiB 以内（当前 6-MTD 镜像 12,699,740 B），以免覆盖位于 `kernel+0x2000000` 起保留的原厂槽 1 原始字节（stock 布局名 `kernel1`；6-MTD 中无独立 `kernel1` 分区）。
+- OpenWrt-only 6 MTD 布局将原 32 MiB `kernel0` 与 32 MiB `kernel1` 合并为单个 64 MiB `kernel` 分区；U-Boot 仍按原始固定偏移扫描槽 0（`0x00200000`）和槽 1（`0x02200000`），并从合并分区头部的 `+0x1e0` 读取槽 0 镜像。槽镜像必须保持在 32 MiB 以内（当前 6-MTD 镜像 12,700,516 B），以免覆盖位于 `kernel+0x2000000` 起保留的原厂槽 1 原始字节（stock 布局名 `kernel1`；6-MTD 中无独立 `kernel1` 分区）。
 
 ### 原厂分区（15 个 Linux MTD，擦除块均为 128 KiB）
 
@@ -130,7 +130,7 @@ LED 说明：
 | MTD | 名称 | 偏移 | 大小 | 说明 |
 | ---: | --- | ---: | ---: | --- |
 | mtd0 | `u-boot` | `0x00000000` | 2 MiB | 原厂引导区，只读，从未写入（SHA-256 `6a81ca60...`） |
-| mtd1 | `kernel` | `0x00200000` | 64 MiB | 合并原 `kernel0`+`kernel1`；U-Boot 仍从分区头部 `+0x1e0` 读取槽 0 镜像（当前 6-MTD 镜像 12,699,740 B）；原厂 `kernel1` 原始字节保留在 `+0x2000000`（SHA-256 `c920e70e...`） |
+| mtd1 | `kernel` | `0x00200000` | 64 MiB | 合并原 `kernel0`+`kernel1`；U-Boot 仍从分区头部 `+0x1e0` 读取槽 0 镜像（当前 6-MTD 镜像 12,700,516 B）；原厂 `kernel1` 原始字节保留在 `+0x2000000`（SHA-256 `c920e70e...`） |
 | mtd2 | `others` | `0x04200000` | 6 MiB | `BootImageNum=0x00000000`；切槽只改首 128 KiB 块中偏移 22 的字节 |
 | mtd3 | `parameter_tags` | `0x04800000` | 4 MiB | `0x3c18b2` 出厂 MAC 基址（LAN）与 base+1（WAN），通过 `nvmem-layout`/`mac-base` 读取；只读 |
 | mtd4 | `wlan` | `0x05800000` | 4 MiB | Wi-Fi 校准源，固件 hotplug 助手按需只读挂载 |
@@ -162,7 +162,8 @@ LED 说明：
 | `af996c1` | 新增 FXS TDM/Si3218x 驱动与 Asterisk VoIP |
 | `e3304ae` | 将 FXS 网关接入 PBX 分机 2001 |
 | `adcb90d` | 阶段 1：OpenWrt-only 7 MTD 布局，合并尾部为 164 MiB UBI `rootfs_data` |
-| `09268ed` | 阶段 2：合并 `kernel0`+`kernel1` 为 64 MiB `kernel`，最终 6 MTD（当前） |
+| `09268ed` | 阶段 2：合并 `kernel0`+`kernel1` 为 64 MiB `kernel`，最终 6 MTD |
+| `1af4055` | 启用 6-MTD sysupgrade 与 LuCI Web 升级（当前） |
 
 原型分支 `sk-d743s-slotb`（提交 `1b4e3d7`）是最初的 0x1e0 槽打包器与守卫式 A/B sysupgrade 实现，已整合进 `sk-d743s-port`。
 
@@ -190,7 +191,7 @@ LED 说明：
 | LED | GPIO（4 个已焊 LED + 3 处空焊盘） | 包内有 gpio-leds；无板级节点 | 🟡 2026-12-24 已确认映射；尚未写入 DTS/常驻触发器 |
 | 按键 | 4 个输入候选 | 无板级节点；未接 gpio-keys-polled | ⬜ 功能/极性未确认 |
 | I2C / 温度 / 看门狗 | ZX279128S I2C、温度、WDT | 无（重启用 syscon-reboot；WDT 未启用） | ⬜ 仅 disabled 占位 |
-| sysupgrade | — | `platform.sh` SK-D743S 守卫 + `sk_slot.py` | 🟡 单 `kernel` 分区守卫式更新已实现但默认锁定；`LAYOUT_OK` 已真机验证，守卫写入路径未启用 |
+| sysupgrade | — | `platform.sh` SK-D743S 校验 + `sk_slot.py` | ✅ 单 `kernel` 分区 sysupgrade 与 LuCI Web 升级已实机验证（布局/CRC/回读校验，保持 `BootImageNum=0`） |
 
 ### 关键板级修复
 
@@ -231,22 +232,24 @@ LED 说明：
 | Asterisk / VoIP | ✅ | 本地 600 Echo、601/700 路由、SIP PBX 分机 2001 已注册；呼入/呼出信令及 150/150 包 Echo RTP 验证通过 |
 | LuCI / uhttpd / SSH | ✅ | HTTP/LuCI 登录页和 SSH 可通过 WAN 访问；root 密码默认空 |
 | 持久 overlay（`/overlay`） | ✅ | 164 MiB `rootfs_data` UBI/UBIFS，首次启动自动 ubiformat（UBI 卷 153.5 MiB，overlay 139.9 MiB），写入数据跨重启保留 |
-| sysupgrade | 🟡 | 单 `kernel` 分区守卫式更新已实现（`allow-sysupgrade`、布局/CRC/回读校验、保持 `BootImageNum=0`）；默认禁用，尚未在真机执行守卫路径 |
+| sysupgrade | ✅ | 2026-12-25 LuCI 上传 `squashfs-sysupgrade.bin` → `--test` → 实际刷写重启验证通过；保留 overlay/配置/PBX，`BootImageNum=0`；单 `kernel` 无 A/B 回退 |
 | GPON 光模块 / BOB | ⬜ | I2C `0x51` 的 GN25L95 无驱动；I2C 控制器驱动也缺失 |
 | GPON MAC / 上行 | ⬜ | 无 GPON MAC/TM/NPP/PP/IDM 驱动；光纤上行未启用 |
 | OMCI | ⬜ | 未实现；不创建 POTS UNI |
 | 温度 / 看门狗 / I2C | ⬜ | 节点保持 disabled；重启使用 `syscon-reboot`，未启用硬件看门狗 |
 
-### 固件产物（2026-12-24，ImmortalWrt 25.12.2，6-MTD）
+### 固件产物（2026-12-25，ImmortalWrt 25.12.2，6-MTD）
 
 ```text
 sk-d743s-6mtd.uImage（6-MTD slot image）
-  12,699,740 B  sha256 56cce36e8355bd8ee18aae72cf8f281c201bdff9f89ab1372ecaa7f190bf172a
+  12,700,516 B  sha256 74ae8250c283058bbc019db4a13b3b80f2a61df467501f2ed46317423721a7e5
+sk-d743s-6mtd-sysupgrade.bin（Web/LuCI sysupgrade tar）
+  22,876,441 B  sha256 0e75eb973f487c4946922203e4968f0726bb43f0b0047f86eb61e25ae9b9ccdf
 ```
 
-- `sk_slot.py check`：`OK: version=OWRT timestamp=20260906080336 total=0xc1c85c uimage=0xc1c67c uimage_crc=0xebbbe690 header_crc=0xf22eea13 load=0x48008000 entry=0x48008000`。
-- 该镜像先在 6-MTD OpenWrt 上刷入验证，后于 2026-12-24 从原厂固件经免拆网络路径写入槽 0：NAND 擦写前 `0xc20000` 字节（含 `0xff` 块对齐填充，填充后 SHA-256 `aed1bf2f388a5d5a179bae6770876b240cb4cabd48dcb2e346eb1e90d777400f`），回读 SHA-256 一致；重启后 6-MTD OpenWrt、UBI overlay、FXS 及 PBX 分机 2001 均正常。
-- `squashfs-sysupgrade.bin` tar 仍随构建产出，内含 `sysupgrade-skyworth_sk-d743s/{CONTROL,kernel,root}`；其中 `kernel` 成员与独立 initramfs 槽镜像逐字节一致，squashfs `root` 成员只是随 tar 携带，原厂 U-Boot 启动路径不会挂载它（持久化由 `rootfs_data` UBI overlay 提供）。当前构建树内产物可能对应临时恢复 helper 构建，稳定镜像以本地私有归档校验值为准。
+- `sk_slot.py check`：`OK: version=OWRT timestamp=20260906080336 total=0xc1cb64 uimage=0xc1c984 uimage_crc=0x687929cf header_crc=0x2ec0083b load=0x48008000 entry=0x48008000`。
+- 该镜像（6-MTD + Web/LuCI sysupgrade 启用）已实机验证：先手动写入 `kernel` 分区并回读 SHA-256 一致；随后通过 LuCI Web 上传 `sk-d743s-6mtd-sysupgrade.bin`、`sysupgrade --test` 校验通过并执行实际升级，串口输出 `SK-D743S: writing single kernel partition (12700516 bytes)` 与 `kernel written and verified; BootImageNum=0`，重启后 overlay/配置/PBX 分机 2001 保留、`BootImageNum=0`、`LAYOUT_OK`。
+- `squashfs-sysupgrade.bin` tar 内含 `sysupgrade-skyworth_sk-d743s/{CONTROL,kernel,root}`；`kernel` 成员与独立 initramfs 槽镜像逐字节一致（SHA-256 `74ae8250...`），squashfs `root` 成员只是随 tar 携带，U-Boot 启动路径不会挂载它（持久化由 `rootfs_data` UBI overlay 提供）。Web 升级入口：LuCI「系统 → 备份/升级固件」，默认勾选保留设置。
 - 原厂 `kernel1` 原始字节仍逐字节保留在合并 `kernel` 分区 `+0x2000000` 处（SHA-256 `c920e70ee15aa5df98ace09db9586b075e884697b647f7017e5b30e290dfebc9`），但不再是独立 MTD/回退槽；`others` 中 `BootImageNum=0x00000000`。
 
 ## 刷机与恢复
@@ -273,13 +276,13 @@ sk-d743s-6mtd.uImage（6-MTD slot image）
 3. 在 RAM 启动的 OpenWrt initramfs 中确认原厂全备份可用；若目标是 6-MTD 布局，先将 6-MTD 镜像写入槽 0 起始位置（64 MiB `kernel` 分区或原厂 `kernel0` 的起始），镜像长度必须 ≤32 MiB，并擦除原厂尾部分区为空白 `rootfs_data`，让 preinit 能自动格式化。
 4. 将 `others` 首 128 KiB 块的 `BootImageNum` 改为 `0`（仅改偏移 22 的十六进制末字节），回读确认后重启。首次切槽会触发单 128 KiB env 块 `saveenv`，务必保持供电稳定；首次启动时 `/lib/preinit/81_sk_overlay` 会将空白 `rootfs_data`（164 MiB）格式化为 UBI 并挂载 `/overlay`。
 
-### 守卫式 sysupgrade（已实现但默认禁用）
+### sysupgrade / Web 升级（已实机验证）
 
-`target/linux/sanechips/base-files/lib/upgrade/platform.sh` 实现 SK-D743S 6-MTD 守卫逻辑：检查 `kernel` 64 MiB、`others`、`rootfs_data` 新几何及 128 KiB 擦除块；校验槽头 magic/长度/槽头 CRC/uImage CRC，要求槽镜像总长 ≤32 MiB；写入前从 sysupgrade tar 提取 `kernel` 成员，用 `mtd write` 写入单个 `kernel` 分区，NAND 回读校验通过后保持 `BootImageNum=0`，最后重启。
+`target/linux/sanechips/base-files/lib/upgrade/platform.sh` 实现 SK-D743S 6-MTD 升级逻辑：检查 `kernel` 64 MiB、`others`、`rootfs_data` 几何及 128 KiB 擦除块；校验槽头 magic/长度/槽头 CRC/uImage CRC，要求槽镜像总长 ≤32 MiB；从 sysupgrade tar 提取 `kernel` 成员写入单个 `kernel` 分区，NAND 回读校验；仅当 `BootImageNum` 非 0 时改写 `others`，最后重启。`rootfs_data` overlay 不动，配置保留。
 
-- 默认**锁定禁止刷写**：不存在 `/etc/sk-d743s/allow-sysupgrade` 时，`platform_check_image` 返回 `74`（不能用 `-F` 强制），`platform_do_upgrade` 拒绝执行且不写 flash。
-- 布局守卫已在真机验证（`LAYOUT_OK`），但守卫式写入路径**尚未启用，也未在真机端到端执行**；当前更新通过上述手动/研究流程完成。
-- 单 `kernel` 分区布局没有 OpenWrt 双槽 A/B 或 bootcount/健康回退；U-Boot 只按固定偏移读取槽 0/槽 1，且仅在镜像坏时交换重试一次，内核挂起/panic 仍需串口恢复。
+- **Web/LuCI 升级已实机验证（2026-12-25）**：LuCI HTTP 登录后上传 `sk-d743s-6mtd-sysupgrade.bin` 到 `/tmp/firmware.bin`，`/cgi-bin/luci/admin/ubus` 调用 `sysupgrade --test` 与 `system.validate_firmware_image` 均通过（`valid:true`、`allow_backup:true`），实际执行 `/sbin/sysupgrade /tmp/firmware.bin` 成功重启；串口确认 `SK-D743S: writing single kernel partition (12700516 bytes)`、`kernel written and verified; BootImageNum=0`。重启后 overlay 标记文件、Asterisk 配置哈希、PBX 分机 2001、FXS、6-MTD 分区、`LAYOUT_OK` 全部保留/正常。
+- 无 `allow-sysupgrade` 锁；默认直接接受通过校验的 6-MTD sysupgrade 镜像。
+- 单 `kernel` 分区布局没有 OpenWrt 双槽 A/B 或 bootcount/健康回退；U-Boot 只在槽头/uImage CRC 无效时重试另一槽一次，内核挂起/panic 仍需串口恢复。
 
 ### 恢复
 
@@ -295,7 +298,7 @@ sk-d743s-6mtd.uImage（6-MTD slot image）
 - **USB DWC2**：探测失败 `Bad value for GSNPSID: 0x00000000`（时钟/复位/PHY 待排查）。xHCI root hub 可注册，但未记录 USB 外设/U 盘测试。
 - **LED 未持久化**：GPIO 映射已确认（2026-12-24），但 DTS/board.d 中尚无 `gpio-leds` 节点或默认触发器配置。只有 GPIO6/40/41/53 是已焊 LED；`phone`/`USB1`/`USB2` 为空焊盘，与 GPIO12/55/61 的精确对应未知。
 - **按键**：4 个输入 GPIO 候选（49/62/15/21）功能/极性未确认；GPIO 驱动不支持中断，未来按键支持必须用轮询。
-- **守卫式 sysupgrade 默认关闭**：默认不存在 `/etc/sk-d743s/allow-sysupgrade`；单 `kernel` 分区布局没有 OpenWrt 双槽 A/B 或 bootcount/健康回退，内核挂起/panic 只能通过串口手工恢复。
+- **sysupgrade 无 A/B 回退**：Web/LuCI 与命令行 sysupgrade 已验证可用；单 `kernel` 分区布局没有 OpenWrt 双槽 A/B 或 bootcount/健康回退，内核挂起/panic 只能通过串口手工恢复。
 - **安全默认值**：root 密码默认空（OpenWrt 默认），默认 Wi-Fi AP（`ImmortalWrt`）为开放网络；`99-sk-wan-access` 有意在 WAN 侧开放 SSH/LuCI。部署前请设置 root 密码、启用 WPA2/3 并限制 WAN 管理访问。
 - **VoIP/PBX 凭据**：真实 PBX 密码只保存在设备本地 `/etc/asterisk/pjsip-credentials.conf`（`root:asterisk 0640`，由 `/etc/asterisk/pjsip.conf` include），并由 `keep.d` 跨升级保留；仓库包内只安装占位文件，绝不能包含真实凭据。本地存在分机 1001 与 PBX 分机 2001；请修改本地默认凭据，外部 SIP trunk 另行配置。测试中 PBX 的 `*43` 功能立即返回 `BYE`（cause 16），因此未验证持续的 PBX 回声媒体；注册、Digest 鉴权、外呼 INVITE/ACK、PBX 呼入 `2001` 振铃、本地 600 Echo RTP（150/150 匹配）以及用户实体模拟话机 FXS 实测均通过。
 - **其它未实现外设**：I2C 控制器、温度传感器和看门狗仍为 disabled/无驱动；重启由 `syscon-reboot` 完成。
@@ -311,7 +314,7 @@ sk-d743s-6mtd.uImage（6-MTD slot image）
   - `port-sk-d743s/rea/REA-FINDINGS.md`、`port-sk-d743s/rea/CONSOLE-REA.md` — 逆向证据与控制台修复分析
   - `port-sk-d743s/STOCK-TO-CUSTOM-UPGRADE.md` — 原厂 Web/Telnet 免拆升级路线研究与风险评估
   - `port-sk-d743s/PORT-PLAN.md` — 移植记录，含网络/UBI overlay、FXS/PBX 分机 2001、7/6-MTD 重构、原厂恢复及 2026-12-24 LED 确认
-  - `sk-d743s-port` — 当前构建树（`sk-d743s-port` 分支，提交至 `09268ed`）；`sk-d743s-slotb` — 原型分支（`1b4e3d7`）
+  - `sk-d743s-port` — 当前构建树（`sk-d743s-port` 分支，提交至 `1af4055`）；`sk-d743s-slotb` — 原型分支（`1b4e3d7`）
 - [alkaid-ops/immortalwrt](https://github.com/alkaid-ops/immortalwrt) — ImmortalWrt fork 基线
 - [OpenWrt PR #25469 — ZTE ZX279128S target/驱动](https://github.com/openwrt/openwrt/pull/25469) — ZX279128S 平台/时钟/GPIO/PCIe/SPI/以太网参考实现
 - [Zlion-Y/zte-e2631-openwrt](https://github.com/Zlion-Y/zte-e2631-openwrt) — 同 SoC 参考移植与 6.12 回移记录

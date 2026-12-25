@@ -33,4 +33,6 @@ head -c 40 /dev/mtd2 | hexdump -C
 df -h /overlay
 ```
 
+刷入后可在 LuCI「系统 → 备份/升级固件」上传 `*-squashfs-sysupgrade.bin` 做 Web 升级（保留配置；单 `kernel` 无 A/B 回退）。
+
 手动命令、原理、PBX 配置恢复、回退与排错见 **[MANUAL.zh-CN.md](MANUAL.zh-CN.md)**（另一套手动流程，不使用脚本）。

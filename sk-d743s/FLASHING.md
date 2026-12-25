@@ -33,4 +33,6 @@ head -c 40 /dev/mtd2 | hexdump -C
 df -h /overlay
 ```
 
+After flashing, further updates can be done from LuCI System → Backup/Flash Firmware by uploading `*-squashfs-sysupgrade.bin` (keeps config; single `kernel`, no A/B fallback).
+
 Manual commands, principles, PBX restore, rollback and troubleshooting: **[MANUAL.md](MANUAL.md)** (separate manual procedure, no script).
