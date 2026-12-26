@@ -111,7 +111,7 @@ sha256sum sk-d743s-6mtd.uImage sk-d743s-6mtd-pad.bin
 ```
 
 > 本仓库不分发镜像二进制；自行构建时请确保设备 profile 为 `skyworth_sk-d743s` 且源码包含 `33ecce5`（在 6-MTD/Web sysupgrade 基础上新增 FXS FSK Caller ID）。
-> 说明：6-MTD 布局与 Web/LuCI sysupgrade 路径已于 2026-12-25 在上一构建 `1af4055` 上实机验证；当前 `33ecce5` 构建只新增多标准 FSK Caller ID 逻辑（PCM 回读波形已解码为有效 MDMF，话机自动校时待白天实机通话验证），槽格式与升级路径不变。**槽镜像哈希不符则不要继续。**
+> 说明：6-MTD 布局与 Web/LuCI sysupgrade 路径已于 2026-12-25 在上一构建 `1af4055` 上实机验证；当前 `33ecce5` 构建已于 2026-12-26 通过 SSH `/sbin/sysupgrade` 实机刷入并复验（6 MTD、`LAYOUT_OK`、`BootImageNum=0`、overlay/配置/PBX/FXS 保留），新增多标准 FSK Caller ID（Bell 202/V.23、MDMF/SDMF、after-ring/DT-AS/反极+DT-AS/RP-AS），飞利浦 HCD1888(31)TSD 话机已通过真实来电确认自动校时成功；V.23/SDMF 亦通过 PCM 回读逻辑验证。**槽镜像哈希不符则不要继续。**
 
 ### 2.2 主机、网络与供电
 
@@ -533,7 +533,8 @@ asterisk -rx 'en75xx show lines'
 
 `platform.sh` 检查 `kernel` 64 MiB、`others`、`rootfs_data` 几何与 128 KiB 擦除块；校验槽头 magic/长度/CRC 与 uImage CRC，要求镜像 ≤32 MiB；从 sysupgrade tar 提取 `kernel` 写入单个 `kernel` 分区，NAND 回读校验；`BootImageNum` 已为 0 时不重写 `others`；`rootfs_data` overlay/配置保留。
 
-- **Web/LuCI 升级已实机验证（2026-12-25，`1af4055` 构建）**：LuCI 上传 `sk-d743s-6mtd-sysupgrade.bin` 到 `/tmp/firmware.bin`，`sysupgrade --test` 与 `system.validate_firmware_image` 通过（`valid:true`、`allow_backup:true`），经 LuCI RPC 执行 `/sbin/sysupgrade /tmp/firmware.bin` 成功。串口输出 `SK-D743S: writing single kernel partition (12700516 bytes)`、`kernel written and verified; BootImageNum=0`；重启后 overlay 标记、Asterisk 配置哈希、PBX 2001、FXS、`LAYOUT_OK` 保持正常。入口：LuCI「系统 → 备份/升级固件」，默认勾选保留设置。当前 `33ecce5` 构建仅新增多标准 FSK Caller ID，槽/升级格式不变。
+- **Web/LuCI 升级已实机验证（2026-12-25，`1af4055` 构建）**：LuCI 上传 `sk-d743s-6mtd-sysupgrade.bin` 到 `/tmp/firmware.bin`，`sysupgrade --test` 与 `system.validate_firmware_image` 通过（`valid:true`、`allow_backup:true`），经 LuCI RPC 执行 `/sbin/sysupgrade /tmp/firmware.bin` 成功。串口输出 `SK-D743S: writing single kernel partition (12700516 bytes)`、`kernel written and verified; BootImageNum=0`；重启后 overlay 标记、Asterisk 配置哈希、PBX 2001、FXS、`LAYOUT_OK` 保持正常。入口：LuCI「系统 → 备份/升级固件」，默认勾选保留设置。
+- **当前镜像升级验证（2026-12-26，`33ecce5` 构建）**：`/sbin/sysupgrade --test` 通过后执行 `/sbin/sysupgrade /tmp/firmware.bin`，串口输出 `SK-D743S: writing single kernel partition (12706628 bytes)`、`kernel written and verified; BootImageNum=0`；重启后 `LAYOUT_OK`、6 MTD、overlay/配置哈希/PBX 2001/FXS 保持，`/rom` 模块与运行版本一致；并已实机确认飞利浦话机自动校时成功。
 - 无 `allow-sysupgrade` 锁；单 `kernel` 布局无 A/B/bootcount 回退。
 
 ---

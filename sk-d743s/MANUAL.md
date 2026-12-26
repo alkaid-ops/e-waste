@@ -111,7 +111,7 @@ sha256sum sk-d743s-6mtd.uImage sk-d743s-6mtd-pad.bin
 ```
 
 > This repository does not distribute firmware binaries. If you build it yourself, ensure the device profile is `skyworth_sk-d743s` and the source includes commit `33ecce5` (6-MTD/Web sysupgrade plus FXS FSK Caller ID).
-> Note: the 6-MTD layout and Web/LuCI sysupgrade path were verified on hardware on 2026-12-25 with the previous `1af4055` build. The current `33ecce5` build only adds multi-standard FSK Caller ID logic (PCM RX waveform decoded as valid MDMF; phone auto-time-sync awaits a daytime hardware call test); slot/upgrade format is unchanged. **Do not continue if the image hash does not match.**
+> Note: the 6-MTD layout and Web/LuCI sysupgrade path were verified on hardware on 2026-12-25 with the previous `1af4055` build. The current `33ecce5` build was flashed and verified on hardware on 2026-12-26 via SSH `/sbin/sysupgrade` (6 MTDs, `LAYOUT_OK`, `BootImageNum=0`, overlay/config/PBX/FXS preserved), adding multi-standard FSK Caller ID (Bell 202/V.23, MDMF/SDMF, after-ring/DT-AS/line-reversal+DT-AS/RP-AS). The Philips HCD1888(31)TSD auto-time-sync was confirmed on hardware via real incoming calls; V.23/SDMF waveforms were verified by PCM RX logic. **Do not continue if the image hash does not match.**
 
 ### 2.2 Host, Network and Power
 
@@ -533,7 +533,8 @@ After first login, immediately set a root password, secure the default open Wi-F
 
 `platform.sh` checks `kernel` 64 MiB, `others`, and `rootfs_data` geometry plus 128 KiB erase block; validates slot magic/length/CRCs and uImage CRC, requires image ≤32 MiB; extracts the `kernel` member from the sysupgrade tar into the single `kernel` partition and verifies by NAND read-back; does not rewrite `others` when `BootImageNum` is already 0; preserves the `rootfs_data` overlay and configuration.
 
-- **Web/LuCI upgrade verified on hardware (2026-12-25, `1af4055` build)**: upload `sk-d743s-6mtd-sysupgrade.bin` to `/tmp/firmware.bin` via LuCI; `sysupgrade --test` and `system.validate_firmware_image` pass (`valid:true`, `allow_backup:true`), then `/sbin/sysupgrade /tmp/firmware.bin` via LuCI RPC succeeds. Serial confirmed `SK-D743S: writing single kernel partition (12700516 bytes)` and `kernel written and verified; BootImageNum=0`; overlay marker, Asterisk config hashes, PBX 2001, FXS and `LAYOUT_OK` all persisted. Entry: LuCI System → Backup/Flash Firmware (keep settings checked by default). The current `33ecce5` build only adds multi-standard FSK Caller ID; slot/upgrade format is unchanged.
+- **Web/LuCI upgrade verified on hardware (2026-12-25, `1af4055` build)**: upload `sk-d743s-6mtd-sysupgrade.bin` to `/tmp/firmware.bin` via LuCI; `sysupgrade --test` and `system.validate_firmware_image` pass (`valid:true`, `allow_backup:true`), then `/sbin/sysupgrade /tmp/firmware.bin` via LuCI RPC succeeds. Serial confirmed `SK-D743S: writing single kernel partition (12700516 bytes)` and `kernel written and verified; BootImageNum=0`; overlay marker, Asterisk config hashes, PBX 2001, FXS and `LAYOUT_OK` all persisted. Entry: LuCI System → Backup/Flash Firmware (keep settings checked by default).
+- **Current image upgrade verified (2026-12-26, `33ecce5` build)**: `/sbin/sysupgrade --test` passed and `/sbin/sysupgrade /tmp/firmware.bin` succeeded; serial confirmed `SK-D743S: writing single kernel partition (12706628 bytes)` and `kernel written and verified; BootImageNum=0`. After reboot `LAYOUT_OK`, 6 MTDs, overlay/config hashes/PBX 2001/FXS persisted, `/rom` matched running modules, and Philips phone auto-time-sync was confirmed on hardware.
 - No `allow-sysupgrade` lock; single `kernel` layout has no A/B/bootcount fallback.
 
 ---
