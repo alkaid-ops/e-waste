@@ -1,6 +1,6 @@
 # Nokia G-1425-MB
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · [一键刷机](FLASHING.zh-CN.md) · [手动流程与恢复](#刷机与恢复)
 
 Nokia G-1425-MB 是中国移动定制的 GPON 智能家庭网关（“智能家庭网关 类型二”），由上海诺基亚贝尔股份有限公司制造，基于 EcoNet/Airoha EN7528HU。原厂系统为 Linux 3.18.21（版本串 `NG1426V06t01`），使用 EcoNet bootbase + 内嵌 LZMA bootram，双槽 HDR3 固件。
 
@@ -205,28 +205,34 @@ LED 相关的几个板级问题：
 | GPON TX / OLT 注册 | 🟡 | P3 代码在镜像内但 `g1425mb-fibre.main.enabled=0`，未 arm、激光保持关闭 |
 | OMCI | 🟡 | `g1425mb-omci` 包在镜像中，默认不启用/不创建 POTS UNI |
 
-### 固件产物（2026-12-21，ImmortalWrt 25.12）
+### 固件产物（2026-12-26，ImmortalWrt 25.12）
 
-```text
-kernel.bin      3,430,158 B  sha256 e6b4ecb674d7133535757060e09c4590ad7423b3fb15936ddc2e320e6163fc15
-sysupgrade.bin 13,732,157 B  sha256 a833b61964cd5c6f2b51963e5ac9228f16f579ffbe14e78b25deac6a834af794
-slot_a_install 15,990,784 B  sha256 6dfc1f30c7a901ec2f1abbfddae262859befcea0fd1adfd5dc9296b77a7a83ac
-ubi.bin        11,665,408 B  sha256 e155732cc59798462b1b2edc8a617b08123070a6835733b25a9ef28f7b57b1bd
-```
+Release: [g1425mb-20261226](https://github.com/alkaid-ops/immortalwrt/releases/tag/g1425mb-20261226)
+
+| 文件 | 大小 | SHA-256 |
+| --- | ---: | --- |
+| `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-kernel.bin` | 3,430,158 B | `e6b4ecb674d7133535757060e09c4590ad7423b3fb15936ddc2e320e6163fc15` |
+| `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs-sysupgrade.bin` | 13,773,117 B | `4218f78c83da419217b7b6bf591a0ae1f765898b514c22197e94f721c4d16b80` |
+| `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs-slot_a_install.bin` | 15,990,784 B | `60858ec92fd90dfa45aefff4f68426bcec760c1bb060fca2e19783eee08027a7` |
+| `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs-ubi.bin` | 11,665,408 B | `471f7921d9f48a53126bf0ed3d1d8e1fb91251a4d77803be6fccd554fd1af7c7` |
+| `g1425mb-stock-to-single-a.bin` | 16,016,633 B | `8b58e41243eb1bf9632610419cbcee84c092c5f735eca9fb7351297751a5c87f` |
+
+校验清单见 Release 附件 `SHA256SUMS`（`sha256sum -c SHA256SUMS --ignore-missing`）。
 
 ## 刷机与恢复
 
-### 原厂 Web 升级中转包（免拆机/TTL）
+### 原厂 Web 升级中转包（Release 附件，免拆机/免 UART）
 
-已实现并实测一条从原厂 A 固件 Web UI 直接升级到 OpenWrt 单 A 的路径：
+推荐直接用一键脚本刷机：**[FLASHING.zh-CN.md](FLASHING.zh-CN.md)**（`tools/flash-g1425mb.py`）。中转包从 GitHub Release 下载，不再需要本地构建：
 
-- 生成 HDR3 中转包：包含原始 OpenWrt `slot_a_install.bin`、`upgrade_tool.tar.lzma`（`script.sh`、静态 MIPS 助手 `g1425mb-stock-flash`、`hdr.bin`、`flag-full.bin`、`meta.env`）和尾部 `image_info.txt`。
+- Release：[alkaid-ops/immortalwrt `g1425mb-20261226`](https://github.com/alkaid-ops/immortalwrt/releases/tag/g1425mb-20261226)
+- 附件：`g1425mb-stock-to-single-a.bin`（16,016,633 B，sha256 `8b58e41243eb1bf9632610419cbcee84c092c5f735eca9fb7351297751a5c87f`）、`SHA256SUMS`，以及 `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs-sysupgrade.bin`、`...-slot_a_install.bin`、`...-squashfs-ubi.bin`、`...-kernel.bin`（哈希见上方固件产物表）。下载后执行 `sha256sum -c SHA256SUMS --ignore-missing`。
+- 手动路径：在原厂 Web UI 的固件升级页上传 `g1425mb-stock-to-single-a.bin`（或按下面协议用脚本/工具上传）。
+- 中转包结构：HDR3 包装的原始 OpenWrt `slot_a_install.bin` + `upgrade_tool.tar.lzma`（`script.sh`、静态 MIPS 助手 `g1425mb-stock-flash`、`hdr.bin`、`flag-full.bin`、`meta.env`）+ 尾部 `image_info.txt`。
 - 原厂 `libupgrade.so` 只校验 HDR3/子块 CRC，无加密签名；验证通过后以 root 执行 `script.sh`。
 - 静态助手在擦除前先读取 `/configs` 下 2.4G/5G EEPROM 拼出 `wifi_cal`，恢复原始 OpenWrt HDR3 头，然后擦写 `mtd14`/`mtd15`、写入 `wifi_cal`、写 `flag`/`flagback`、擦除 `openwrt_data` 区域，最后直接 `reboot()`。因为原厂 rootfs 被擦除后动态库不可用，助手必须是静态链接并驻留在 tmpfs。
-- 通过原厂 Web `/mobile_up.cgi` 上传：RSA 加密登录获取 `sid`/`lsid`，取 `csrf_token` 后按 multipart 顺序先发 `csrf_token` 再发文件字段。
-- 实测结果：设备重启进入 OpenWrt，`mt7530-mmio` 无 reset timeout，`/data` 自动创建挂载，WiFi/LED/USB/FXS 均正常。
-- 此前实机验证包（旧 2 模式 LED 镜像）：15,885,563 B，sha256 `e2d33636ad5d8b3e75afccb894e236111538a9da8410fdb94aae2489150334f6`（工具在设备移植工作目录 `port-nokia-g1425-mb/tools/`）。
-- 最新镜像对应中转包（构建器自检通过）：16,016,633 B，sha256 `a545cfd4c3e722f1eae60c32f933bdb390919c6730a067c6cc3c1cb1e3d20710`。
+- 原厂 Web 上传协议：RSA 加密登录 `/login.cgi` 获取 `sid`/`lsid`，GET `/mobile_up.cgi` 取 `csrf_token` 后按 multipart 顺序先发 `csrf_token` 再发文件字段（`filename`）。
+- 验证状态：原厂 Web 手动上传路径已于 2026-12-21 在实机验证通过，设备重启进入 OpenWrt，`mt7530-mmio` 无 reset timeout，`/data` 自动创建挂载，WiFi/LED/USB/FXS 均正常。当前 `g1425mb-20261226` 中转包由最新镜像生成，已通过离线 SHA-256、HDR3/工具 CRC 校验（恢复出的安装镜像与 Release `slot_a_install.bin` 哈希一致）；一键脚本 `tools/flash-g1425mb.py` 尚未在原厂状态实机端到端运行验证。
 
 > 警告：单 A 中转包会覆盖原厂 A/B 两个槽并移除原厂回退；保留 bootloader、BMT/BBT、`bosa`、`ri`、`config`、`flag`/`flagback`、`wifi_cal`。刷前务必保留完整 NAND 备份和 UART 恢复能力。
 

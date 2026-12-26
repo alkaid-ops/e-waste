@@ -1,6 +1,6 @@
 # Nokia G-1425-MB
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [One-shot flashing](FLASHING.md) · [Manual procedure and recovery](#flashing-and-recovery)
 
 The Nokia G-1425-MB is a China Mobile GPON smart home gateway ("Smart Home Gateway Type 2") manufactured by Nokia Shanghai Bell and based on the EcoNet/Airoha EN7528HU. The stock system runs Linux 3.18.21 (version string `NG1426V06t01`) with EcoNet bootbase plus an embedded LZMA bootram and a dual-bank HDR3 firmware layout.
 
@@ -205,28 +205,34 @@ Target is `econet/en7528`, device profile `nokia_g1425-mb-single-a`, DTS `en7528
 | GPON TX / OLT registration | 🟡 | P3 code is in the image but `g1425mb-fibre.main.enabled=0`; not armed, laser stays off |
 | OMCI | 🟡 | `g1425mb-omci` package is present but disabled by default; does not create POTS UNI |
 
-### Firmware artifacts (2026-12-21, ImmortalWrt 25.12)
+### Firmware artifacts (2026-12-26, ImmortalWrt 25.12)
 
-```text
-kernel.bin      3,430,158 B  sha256 e6b4ecb674d7133535757060e09c4590ad7423b3fb15936ddc2e320e6163fc15
-sysupgrade.bin 13,732,157 B  sha256 a833b61964cd5c6f2b51963e5ac9228f16f579ffbe14e78b25deac6a834af794
-slot_a_install 15,990,784 B  sha256 6dfc1f30c7a901ec2f1abbfddae262859befcea0fd1adfd5dc9296b77a7a83ac
-ubi.bin        11,665,408 B  sha256 e155732cc59798462b1b2edc8a617b08123070a6835733b25a9ef28f7b57b1bd
-```
+Release: [g1425mb-20261226](https://github.com/alkaid-ops/immortalwrt/releases/tag/g1425mb-20261226)
+
+| File | Size | SHA-256 |
+| --- | ---: | --- |
+| `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-kernel.bin` | 3,430,158 B | `e6b4ecb674d7133535757060e09c4590ad7423b3fb15936ddc2e320e6163fc15` |
+| `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs-sysupgrade.bin` | 13,773,117 B | `4218f78c83da419217b7b6bf591a0ae1f765898b514c22197e94f721c4d16b80` |
+| `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs-slot_a_install.bin` | 15,990,784 B | `60858ec92fd90dfa45aefff4f68426bcec760c1bb060fca2e19783eee08027a7` |
+| `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs-ubi.bin` | 11,665,408 B | `471f7921d9f48a53126bf0ed3d1d8e1fb91251a4d77803be6fccd554fd1af7c7` |
+| `g1425mb-stock-to-single-a.bin` | 16,016,633 B | `8b58e41243eb1bf9632610419cbcee84c092c5f735eca9fb7351297751a5c87f` |
+
+Checksums are also in the Release asset `SHA256SUMS` (`sha256sum -c SHA256SUMS --ignore-missing`).
 
 ## Flashing and recovery
 
-### Stock web upgrade intermediate package (no disassembly/UART)
+### Stock web upgrade intermediate package (Release asset, no disassembly/UART)
 
-A stock-A web UI path to OpenWrt single-A was implemented and validated:
+The recommended path is the one-shot script: **[FLASHING.md](FLASHING.md)** (`tools/flash-g1425mb.py`). Download the intermediate package from GitHub Releases; no local build is needed:
 
-- Build an HDR3 intermediate package containing the original OpenWrt `slot_a_install.bin`, `upgrade_tool.tar.lzma` (`script.sh`, static MIPS helper `g1425mb-stock-flash`, `hdr.bin`, `flag-full.bin`, `meta.env`) and a trailing `image_info.txt`.
+- Release: [alkaid-ops/immortalwrt `g1425mb-20261226`](https://github.com/alkaid-ops/immortalwrt/releases/tag/g1425mb-20261226)
+- Assets: `g1425mb-stock-to-single-a.bin` (16,016,633 B, sha256 `8b58e41243eb1bf9632610419cbcee84c092c5f735eca9fb7351297751a5c87f`), `SHA256SUMS`, plus `immortalwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs-sysupgrade.bin`, `...-slot_a_install.bin`, `...-squashfs-ubi.bin` and `...-kernel.bin` (hashes in the firmware artifacts table above). Verify with `sha256sum -c SHA256SUMS --ignore-missing`.
+- Manual path: upload `g1425mb-stock-to-single-a.bin` on the stock Web UI firmware upgrade page (or use the protocol below from a script/tool).
+- Package structure: HDR3 wrapper around the original OpenWrt `slot_a_install.bin` + `upgrade_tool.tar.lzma` (`script.sh`, static MIPS helper `g1425mb-stock-flash`, `hdr.bin`, `flag-full.bin`, `meta.env`) + trailing `image_info.txt`.
 - The stock `libupgrade.so` only verifies HDR3/sub-block CRCs (no crypto signature) and then runs `script.sh` as root.
 - Before erasing anything, the static helper reads `/configs` 2.4G/5G EEPROMs into `wifi_cal`, restores the original OpenWrt HDR3 header, erases/writes `mtd14`/`mtd15`, writes `wifi_cal`, updates `flag`/`flagback`, erases the `openwrt_data` region and calls `reboot()` directly. The helper must be statically linked and live in tmpfs because the stock rootfs is erased during the operation.
-- Upload via the stock web `/mobile_up.cgi`: RSA-encrypted login yields `sid`/`lsid`, then fetch `csrf_token` and send a multipart POST with the `csrf_token` field before the file field.
-- Result: the device rebooted into OpenWrt, `mt7530-mmio` probed without reset timeout, `/data` was created/mounted automatically, and Wi-Fi/LED/USB/FXS all worked.
-- Previously validated package (old 2-state LED image): 15,885,563 B, sha256 `e2d33636ad5d8b3e75afccb894e236111538a9da8410fdb94aae2489150334f6` (tools in the local port workspace `port-nokia-g1425-mb/tools/`).
-- Latest image package (builder self-check passed): 16,016,633 B, sha256 `a545cfd4c3e722f1eae60c32f933bdb390919c6730a067c6cc3c1cb1e3d20710`.
+- Stock Web upload protocol: RSA-encrypted login to `/login.cgi` yields `sid`/`lsid`, then GET `/mobile_up.cgi` for `csrf_token` and send a multipart POST with the `csrf_token` field before the file field (`filename`).
+- Validation status: the stock Web manual upload path was validated on hardware on 2026-12-21; the device rebooted into OpenWrt, `mt7530-mmio` probed without reset timeout, `/data` was created/mounted automatically, and Wi-Fi/LED/USB/FXS all worked. The current `g1425mb-20261226` package is built from the latest image and passed offline SHA-256/HDR3/tool CRC checks (the restored install image hash matches the Release `slot_a_install.bin`); the one-shot script `tools/flash-g1425mb.py` has not yet been run end-to-end against a stock unit.
 
 > Warning: the single-A package overwrites both stock A/B slots and removes the stock fallback. It preserves bootloader, BMT/BBT, `bosa`, `ri`, `config`, `flag`/`flagback` and `wifi_cal`. Keep a full NAND backup and UART recovery path before flashing.
 
