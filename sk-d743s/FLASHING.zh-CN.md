@@ -6,10 +6,10 @@
 
 1. 网线接设备原厂 LAN 口，主机通过 DHCP 获取原厂网段 `192.168.1.x/24` 地址；设备供电稳定。
 2. 已有完整原厂分区备份。
-3. 从 [GitHub Releases](https://github.com/alkaid-ops/e-waste/releases/tag/sk-d743s-20261226) 下载 `sk-d743s-6mtd.uImage` 放到当前目录（或用 `SK_IMAGE=/path/...` 指定）：
+3. 从 [GitHub Releases](https://github.com/alkaid-ops/immortalwrt/releases/tag/sk-d743s-20261226) 下载 `sk-d743s-6mtd.uImage` 放到当前目录（或用 `SK_IMAGE=/path/...` 指定）：
 
    ```bash
-   curl -LO https://github.com/alkaid-ops/e-waste/releases/download/sk-d743s-20261226/sk-d743s-6mtd.uImage
+   curl -LO https://github.com/alkaid-ops/immortalwrt/releases/download/sk-d743s-20261226/sk-d743s-6mtd.uImage
    sha256sum sk-d743s-6mtd.uImage
    # 期望：f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c
    ```

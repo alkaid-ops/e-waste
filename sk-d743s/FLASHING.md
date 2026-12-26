@@ -6,10 +6,10 @@ English · [简体中文](FLASHING.zh-CN.md) · [Manual procedure (separate meth
 
 1. Host connected to a stock SK-D743S LAN port and getting a `192.168.1.x/24` address via DHCP; stable device power.
 2. Complete stock partition backup already stored offline.
-3. Download `sk-d743s-6mtd.uImage` from [GitHub Releases](https://github.com/alkaid-ops/e-waste/releases/tag/sk-d743s-20261226) into the current directory (or set `SK_IMAGE=/path/...`):
+3. Download `sk-d743s-6mtd.uImage` from [GitHub Releases](https://github.com/alkaid-ops/immortalwrt/releases/tag/sk-d743s-20261226) into the current directory (or set `SK_IMAGE=/path/...`):
 
    ```bash
-   curl -LO https://github.com/alkaid-ops/e-waste/releases/download/sk-d743s-20261226/sk-d743s-6mtd.uImage
+   curl -LO https://github.com/alkaid-ops/immortalwrt/releases/download/sk-d743s-20261226/sk-d743s-6mtd.uImage
    sha256sum sk-d743s-6mtd.uImage
    # expected: f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c
    ```
