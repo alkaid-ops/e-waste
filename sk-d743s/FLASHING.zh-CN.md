@@ -6,7 +6,13 @@
 
 1. 网线接设备原厂 LAN 口，主机通过 DHCP 获取原厂网段 `192.168.1.x/24` 地址；设备供电稳定。
 2. 已有完整原厂分区备份。
-3. 6-MTD 镜像放到当前目录 `sk-d743s-6mtd.uImage`（或用 `SK_IMAGE=/path/...` 指定；仓库不分发镜像）。
+3. 从 [GitHub Releases](https://github.com/alkaid-ops/e-waste/releases/tag/sk-d743s-20261226) 下载 `sk-d743s-6mtd.uImage` 放到当前目录（或用 `SK_IMAGE=/path/...` 指定）：
+
+   ```bash
+   curl -LO https://github.com/alkaid-ops/e-waste/releases/download/sk-d743s-20261226/sk-d743s-6mtd.uImage
+   sha256sum sk-d743s-6mtd.uImage
+   # 期望：f792a0990d5734f7ae33ddb2484633375a6a3290e6f358fdda32e12a8156366c
+   ```
 4. 知道原厂 Web 管理员口令（默认账号 `CMCCAdmin`；忘了先原厂恢复默认，务必先备份）。
 
 ## 一条命令
@@ -33,6 +39,6 @@ head -c 40 /dev/mtd2 | hexdump -C
 df -h /overlay
 ```
 
-刷入后可在 LuCI「系统 → 备份/升级固件」上传 `*-squashfs-sysupgrade.bin` 做 Web 升级（保留配置；单 `kernel` 无 A/B 回退）。
+刷入后可在 LuCI「系统 → 备份/升级固件」上传同一 Releases 的 `sk-d743s-6mtd-sysupgrade.bin` 做 Web 升级（保留配置；单 `kernel` 无 A/B 回退）。
 
 手动命令、原理、PBX 配置恢复、回退与排错见 **[MANUAL.zh-CN.md](MANUAL.zh-CN.md)**（另一套手动流程，不使用脚本）。

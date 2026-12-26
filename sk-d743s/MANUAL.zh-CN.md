@@ -110,7 +110,7 @@ sha256sum sk-d743s-6mtd.uImage sk-d743s-6mtd-pad.bin
 # 63acabae273278960507b09d605f577633a7193a9a17772633d75c594f9177f9  sk-d743s-6mtd-pad.bin
 ```
 
-> 本仓库不分发镜像二进制；自行构建时请确保设备 profile 为 `skyworth_sk-d743s` 且源码包含 `33ecce5`（在 6-MTD/Web sysupgrade 基础上新增 FXS FSK Caller ID）。
+> 镜像二进制通过 [GitHub Releases](https://github.com/alkaid-ops/e-waste/releases/tag/sk-d743s-20261226) 分发：`sk-d743s-6mtd.uImage`（槽镜像）、`sk-d743s-6mtd-pad.bin`（已按 128 KiB 对齐补齐，可跳过上面的生成步骤但必须核对 SHA-256）、`sk-d743s-6mtd-sysupgrade.bin`（Web/LuCI 升级包）和 `SHA256SUMS`（`sha256sum -c SHA256SUMS`）。自行构建时请确保设备 profile 为 `skyworth_sk-d743s` 且源码包含 `33ecce5`（在 6-MTD/Web sysupgrade 基础上新增 FXS FSK Caller ID）。
 > 说明：6-MTD 布局与 Web/LuCI sysupgrade 路径已于 2026-12-25 在上一构建 `1af4055` 上实机验证；当前 `33ecce5` 构建已于 2026-12-26 通过 SSH `/sbin/sysupgrade` 实机刷入并复验（6 MTD、`LAYOUT_OK`、`BootImageNum=0`、overlay/配置/PBX/FXS 保留），新增多标准 FSK Caller ID（Bell 202/V.23、MDMF/SDMF、after-ring/DT-AS/反极+DT-AS/RP-AS），飞利浦 HCD1888(31)TSD 话机已通过真实来电确认自动校时成功；V.23/SDMF 亦通过 PCM 回读逻辑验证。**槽镜像哈希不符则不要继续。**
 
 ### 2.2 主机、网络与供电
