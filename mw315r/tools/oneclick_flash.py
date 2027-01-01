@@ -130,6 +130,7 @@ def resolve_asset(name, explicit=None):
             shutil.copyfileobj(r, f)
         verify_release_asset(part, name)
         os.replace(part, dest)
+        os.chmod(dest, 0o644)
         return dest
     except FlashError:
         try:
