@@ -2,9 +2,9 @@
 
 English · [简体中文](FLASHING.zh-CN.md) · [Device notes](README.md)
 
-This guide flashes a stock-Web **Mercury MW315R v3.0** (either 8 MiB W25Q64BV or 1 MiB GD25Q08B) to the eCos firmware in one step. The tool uses the stock Web stack-overflow path (`advanced pc -set time:...`) and a TFTP second stage: it first reads and uploads the complete stock flash, validates the backup and saves it privately, and only then writes the chainloader (8 MiB only), calibration and eCos firmware with read-back verification.
+This guide flashes a stock-Web **Mercury MW315R v3.0** to the eCos firmware in one step. The original MW315R has a **1 MiB GigaDevice GD25Q08B** flash; this project also supports a hardware-modified unit with an **8 MiB Winbond W25Q64BV** flash. The tool reads the SPI flash JEDEC ID and selects the matching layout. It uses the stock Web stack-overflow path (`advanced pc -set time:...`) and a TFTP second stage: it first reads and uploads the complete stock flash, validates the backup and saves it privately, and only then writes the chainloader (8 MiB only), calibration and eCos firmware with read-back verification.
 
-> Applies only to MW315R v3.0. Check the board and flash before starting. The 8 MiB layout is hardware-validated; the 1 MiB path builds and passes host tests but has **not** been run on 1 MiB hardware. Keep stable power: **never cut power during backup, erase or write**.
+> Applies only to MW315R v3.0. Check the board and flash before starting. The 8 MiB layout is validated on the hardware-modified 8 MiB unit; the 1 MiB path for the original 1 MiB flash builds and passes host tests but has **not** been run on 1 MiB hardware. Keep stable power: **never cut power during backup, erase or write**.
 
 ## Prerequisites
 
@@ -26,8 +26,8 @@ This guide flashes a stock-Web **Mercury MW315R v3.0** (either 8 MiB W25Q64BV or
 
    | Asset | Purpose | Size | SHA-256 |
    | --- | --- | ---: | --- |
-   | `eCos_MW315R_3.6.49.img` | 8 MiB layout eCos firmware (uImage name `zxrouter-MW315R`) | 890,192 B | `e788a6eac8088251205f1eb8ac574fcc29ed32d352a0f6c92c87ca662b5a6c23` |
-   | `eCos_MW315R-1M_3.6.49.img` | 1 MiB layout eCos firmware (uImage name `zxrouter-MW315R-1M`) | 889,976 B | `e821657980715088c0be5ea674f9aaa6f1dc1876c4987d81893852bc945f907c` |
+   | `eCos_MW315R_3.6.49.img` | 8 MiB layout firmware for modified 8 MiB flash (uImage name `zxrouter-MW315R`) | 890,192 B | `e788a6eac8088251205f1eb8ac574fcc29ed32d352a0f6c92c87ca662b5a6c23` |
+   | `eCos_MW315R-1M_3.6.49.img` | 1 MiB layout firmware for original 1 MiB flash (uImage name `zxrouter-MW315R-1M`) | 889,976 B | `e821657980715088c0be5ea674f9aaa6f1dc1876c4987d81893852bc945f907c` |
    | `mw315r-chainloader-128k-20270101.img` | 8 MiB layout chainloader | 131,136 B | `f856470ab5e9b8ab1110bf12999703ff6425228708dbd658efc429dce3686e1a` |
    | `SHA256SUMS.txt` | Checksums | 284 B | — |
 
@@ -76,11 +76,11 @@ curl -s http://192.168.11.1/device_state.html
 curl -s http://192.168.11.1/wifi_state.html
 ```
 
-Expected: `board` is `MW315R` (8 MiB) or `MW315R-1M` (1 MiB), `mode` is `ap`, `ssid` is `MW315R-AP`, `device_security` is `wpa2`, `fw_total` is `7,995,392` (8 MiB) or `946,176` (1 MiB), and `fw_used` matches the image size (890,192 or 889,976). The status LED slow-blinks while booting and stays on when ready; holding Reset for 5 seconds starts the 2 Hz fast-blink warning. The Web admin user is `admin` with an empty password and Wi-Fi key is `88888888` by default: **change both immediately** (and set an admin password before enabling Telnet or exposing the Web UI beyond the isolated LAN).
+Expected: `board` is `MW315R` (modified 8 MiB flash) or `MW315R-1M` (original 1 MiB flash), `mode` is `ap`, `ssid` is `MW315R-AP`, `device_security` is `wpa2`, `fw_total` is `7,995,392` (8 MiB) or `946,176` (1 MiB), and `fw_used` matches the image size (890,192 or 889,976). The status LED slow-blinks while booting and stays on when ready; holding Reset for 5 seconds starts the 2 Hz fast-blink warning. The Web admin user is `admin` with an empty password and Wi-Fi key is `88888888` by default: **change both immediately** (and set an admin password before enabling Telnet or exposing the Web UI beyond the isolated LAN).
 
 ## Recovery
 
-- **Restore stock firmware**: in the private backup directory, serve `mw315r-stock-restore.bin` with a TFTP server (for example `_misc/tools/tftpd.py` from the eCos repository). Enter stock U-Boot menu 2, set the PC/TFTP server address (`192.168.1.10` in the validated setup) and device address (`192.168.1.2`), and write the 995,328 B file at `0xd000–0x100000`. Do not cut power; the stock VxWorks firmware boots after the write. This restores both the 8 MiB and 1 MiB variants because their stock layout occupies the same first 1 MiB.
+- **Restore stock firmware**: in the private backup directory, serve `mw315r-stock-restore.bin` with a TFTP server (for example `_misc/tools/tftpd.py` from the eCos repository). Enter stock U-Boot menu 2, set the PC/TFTP server address (`192.168.1.10` in the validated setup) and device address (`192.168.1.2`), and write the 995,328 B file at `0xd000–0x100000`. Do not cut power; the stock VxWorks firmware boots after the write. This restores both the modified 8 MiB flash and the original 1 MiB flash because their stock layout occupies the same first 1 MiB.
 - **Re-install eCos from stock**: after restoring stock, run the one-shot flasher again (it will create a new backup first).
 - **8 MiB chainloader only**: if stock U-Boot still works, U-Boot menu 2 + TFTP can write `mw315r-chainloader-128k-20270101.img` to `0xd000`; the chainloader loads the eCos uImage at `0x50000`.
 - **Damaged U-Boot / full restore**: use the private full-flash backup (`mw315r-full-8mb.bin` / `mw315r-full-1mb.bin`) with an external SPI flash programmer. Do not erase the U-Boot region otherwise.
@@ -88,6 +88,6 @@ Expected: `board` is `MW315R` (8 MiB) or `MW315R-1M` (1 MiB), `mode` is `ap`, `s
 
 ## Validation Status
 
-- **8 MiB end-to-end (2027-01-01, hardware)**: from the stock factory-default password state, the flow backed up and validated the 8 MiB flash (`ef 40 17`), saved the private backup, wrote chainloader/calibration/eCos with byte readback, booted eCos at `192.168.11.1`, and was verified to restore stock via U-Boot menu 2 and flash back again. The status LED boot/ready/reset behavior is implemented in the flashed firmware; see the [device notes](README.md#leds-and-buttons) for expected states. The e-waste copy adds automatic release-asset download with SHA-256 checks and English messages; the flashing core and stage1/stage2 payloads are the validated ones.
-- **1 MiB**: build, host test suite, backup layout parsing and 4 KiB calibration generation passed on the host; no 1 MiB hardware unit has been flashed yet. Treat the 1 MiB path as unverified on hardware.
+- **8 MiB end-to-end (2027-01-01, hardware-modified 8 MiB flash unit)**: from the stock factory-default password state, the flow backed up and validated the 8 MiB flash (`ef 40 17`), saved the private backup, wrote chainloader/calibration/eCos with byte readback, booted eCos at `192.168.11.1`, and was verified to restore stock via U-Boot menu 2 and flash back again. The status LED boot/ready/reset behavior is implemented in the flashed firmware; see the [device notes](README.md#leds-and-buttons) for expected states. The e-waste copy adds automatic release-asset download with SHA-256 checks and English messages; the flashing core and stage1/stage2 payloads are the validated ones.
+- **1 MiB (original 1 MiB flash)**: build, host test suite, backup layout parsing and 4 KiB calibration generation passed on the host; no unmodified 1 MiB hardware unit has been flashed yet. Treat the 1 MiB path as unverified on hardware.
 - **Not tested**: Wi-Fi association/throughput, long-run stability, non-192.168.1.1 stock LAN addresses beyond using `--router`/`--server-ip`.

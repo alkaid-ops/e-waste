@@ -2,9 +2,9 @@
 
 English · [简体中文](README.zh-CN.md) · [One-shot flashing](FLASHING.md) · [一键刷机](FLASHING.zh-CN.md)
 
-The Mercury MW315R v3.0 is a 2.4 GHz Wi-Fi repeater built on the MediaTek MT7628KN (MIPS 24KEc, 8 MiB DDR1). It has an 8 MiB Winbond W25Q64BV flash on the standard version, or a 1 MiB GigaDevice GD25Q08B flash on the low-cost variant, and an unmodified stock U-Boot 1.1.3. The original firmware is TP-Link PNE2.2 (VxWorks, not Linux); its Web upgrade accepts only RSA-signed stock packages, so eCos images cannot be uploaded through it.
+The Mercury MW315R v3.0 is a 2.4 GHz Wi-Fi repeater built on the MediaTek MT7628KN (MIPS 24KEc, 8 MiB DDR1). The original device has a **1 MiB GigaDevice GD25Q08B flash** and an unmodified stock U-Boot 1.1.3. The test unit documented here is hardware-modified: its 1 MiB flash chip was replaced with an **8 MiB Winbond W25Q64BV** flash. The original firmware is TP-Link PNE2.2 (VxWorks, not Linux); its Web upgrade accepts only RSA-signed stock packages, so eCos images cannot be uploaded through it.
 
-The device has been ported to the alternative eCos firmware from [Bettapro/mt7628-ecos-repeater](https://github.com/Bettapro/mt7628-ecos-repeater) in the fork [alkaid-ops/mt7628-ecos-repeater](https://github.com/alkaid-ops/mt7628-ecos-repeater). The 8 MiB standard layout (chainloader + eCos) is validated on hardware; the 1 MiB compact layout (direct U-Boot boot from `0xd000`) builds and passes host tests but has not been tested on 1 MiB hardware. OpenWrt / ImmortalWrt is not feasible on this device: MT7628KN has only 8 MiB of RAM, below the 64 MiB minimum.
+The device has been ported to the alternative eCos firmware from [Bettapro/mt7628-ecos-repeater](https://github.com/Bettapro/mt7628-ecos-repeater) in the fork [alkaid-ops/mt7628-ecos-repeater](https://github.com/alkaid-ops/mt7628-ecos-repeater). The 8 MiB standard layout (chainloader + eCos) is validated on the hardware-modified 8 MiB unit; the 1 MiB compact layout for the original 1 MiB flash (direct U-Boot boot from `0xd000`) builds and passes host tests but has not been tested on 1 MiB hardware. OpenWrt / ImmortalWrt is not feasible on this device: MT7628KN has only 8 MiB of RAM, below the 64 MiB minimum.
 
 > Per-unit stock flash backups, Wi-Fi calibration, MAC/serial identity and credentials stay local and private. They are not part of this repository or the firmware images.
 
@@ -15,7 +15,7 @@ The device has been ported to the alternative eCos firmware from [Bettapro/mt762
 | Model | Mercury MW315R v3.0 |
 | SoC | MediaTek MT7628KN / MIPS 24KEc / 580 MHz |
 | DRAM | 8 MiB DDR1 |
-| Flash | 8 MiB Winbond W25Q64BV (JEDEC `ef 40 17`) or 1 MiB GigaDevice GD25Q08B (JEDEC `c8 40 14`, 4 KiB sectors, erase opcode `0x20`) |
+| Flash | Original: 1 MiB GigaDevice GD25Q08B (JEDEC `c8 40 14`, 4 KiB sectors, erase opcode `0x20`). Test unit: modified to 8 MiB Winbond W25Q64BV (JEDEC `ef 40 17`) |
 | Bootloader | Stock U-Boot 1.1.3 (Jul 4 2016), never modified |
 | Wi-Fi | 2.4 GHz 802.11n (MT7628KN internal radio) |
 | Ethernet | 1× 10/100 Mbps RJ45 |
@@ -34,7 +34,7 @@ The device has been ported to the alternative eCos firmware from [Bettapro/mt762
 
 The stock U-Boot occupies `0x000000–0x00d000` in both layouts and is never written by the eCos installation.
 
-### 8 MiB standard layout (`MW315R`)
+### 8 MiB standard layout (`MW315R`, modified 8 MiB flash)
 
 | Range | Size | Content |
 | --- | ---: | --- |
@@ -45,7 +45,7 @@ The stock U-Boot occupies `0x000000–0x00d000` in both layouts and is never wri
 | `0x050000–0x7f0000` | 7.625 MiB | eCos firmware partition (current image 890,192 B at `0x50000–0x129550`) |
 | `0x7f0000–0x800000` | 64 KiB | Configuration backup sector |
 
-### 1 MiB compact layout (`MW315R-1M`)
+### 1 MiB compact layout (`MW315R-1M`, original 1 MiB flash)
 
 | Range | Size | Content |
 | --- | ---: | --- |
@@ -55,7 +55,7 @@ The stock U-Boot occupies `0x000000–0x00d000` in both layouts and is never wri
 | `0x0fa000–0x0fb000` | 4 KiB | Calibration / MAC sector (4 KiB erase opcode `0x20`) |
 | `0x0fb000–0x100000` | 20 KiB | Configuration backup sector (5 × 4 KiB) |
 
-The stock VxWorks firmware itself uses only the first 1 MiB (`0x0–0x100000`), so both variants share the same stock offsets for `CONFIG` (`0xfa000`), `EXPLOG` (`0xfc000`), `PROFILE` (`0xfe000`) and `RADIO` (`0xff000`).
+The stock VxWorks firmware itself uses only the first 1 MiB (`0x0–0x100000`), so the original 1 MiB flash and the modified 8 MiB flash share the same stock offsets for `CONFIG` (`0xfa000`), `EXPLOG` (`0xfc000`), `PROFILE` (`0xfe000`) and `RADIO` (`0xff000`).
 
 ### Calibration and MAC sector
 
@@ -70,8 +70,8 @@ The fork source is at [alkaid-ops/mt7628-ecos-repeater](https://github.com/alkai
 
 | Asset | Purpose | Size | SHA-256 |
 | --- | --- | ---: | --- |
-| `eCos_MW315R_3.6.49.img` | 8 MiB layout eCos uImage (uImage name `zxrouter-MW315R`) | 890,192 B | `e788a6eac8088251205f1eb8ac574fcc29ed32d352a0f6c92c87ca662b5a6c23` |
-| `eCos_MW315R-1M_3.6.49.img` | 1 MiB layout eCos uImage (uImage name `zxrouter-MW315R-1M`) | 889,976 B | `e821657980715088c0be5ea674f9aaa6f1dc1876c4987d81893852bc945f907c` |
+| `eCos_MW315R_3.6.49.img` | 8 MiB layout uImage for modified 8 MiB flash (uImage name `zxrouter-MW315R`) | 890,192 B | `e788a6eac8088251205f1eb8ac574fcc29ed32d352a0f6c92c87ca662b5a6c23` |
+| `eCos_MW315R-1M_3.6.49.img` | 1 MiB layout uImage for original 1 MiB flash (uImage name `zxrouter-MW315R-1M`) | 889,976 B | `e821657980715088c0be5ea674f9aaa6f1dc1876c4987d81893852bc945f907c` |
 | `mw315r-chainloader-128k-20270101.img` | 8 MiB layout chainloader for `0xd000` | 131,136 B | `f856470ab5e9b8ab1110bf12999703ff6425228708dbd658efc429dce3686e1a` |
 | `SHA256SUMS.txt` | Checksums for the assets above | 284 B | — |
 
@@ -93,8 +93,8 @@ The UART is 57600 8N1; verify GND/3.3 V/TX/RX with a meter before connecting a 3
 
 ## Verification status
 
-- **8 MiB hardware (2027-01-01)**: stock factory-default state → one-shot flasher automatically set the stock Web password, backed up the 8 MiB flash, detected JEDEC ID `ef 40 17`, validated the backup, wrote the chainloader at `0xd000`, 64 KiB calibration at `0x40000` and eCos at `0x50000`, verified the readback, and booted eCos. eCos Web/API is reachable at `192.168.11.1`; `fw_used` is 890,192 B, `fw_total` 7,995,392 B, board name `MW315R`, default AP `MW315R-AP`. The original firmware can be restored from the private backup through U-Boot menu 2, and the one-shot flasher was then re-run successfully. The status LED boot/ready/reset behavior is implemented in the flashed firmware (see [LEDs and buttons](#leds-and-buttons)).
-- **1 MiB build**: `BOARD_MW315R_1M=1` builds a 889,976 B uImage named `zxrouter-MW315R-1M` (within the 946,176 B partition), the host test suite passes, and host-side backup validation plus 4 KiB calibration generation match the first 4 KiB of the 8 MiB calibration image. No 1 MiB hardware (GD25Q08B, 4 KiB erase, U-Boot direct boot, stock Web exploit) has been tested.
+- **8 MiB hardware (2027-01-01, hardware-modified 8 MiB flash unit)**: stock factory-default state → one-shot flasher automatically set the stock Web password, backed up the 8 MiB flash, detected JEDEC ID `ef 40 17`, validated the backup, wrote the chainloader at `0xd000`, 64 KiB calibration at `0x40000` and eCos at `0x50000`, verified the readback, and booted eCos. eCos Web/API is reachable at `192.168.11.1`; `fw_used` is 890,192 B, `fw_total` 7,995,392 B, board name `MW315R`, default AP `MW315R-AP`. The original firmware can be restored from the private backup through U-Boot menu 2, and the one-shot flasher was then re-run successfully. The status LED boot/ready/reset behavior is implemented in the flashed firmware (see [LEDs and buttons](#leds-and-buttons)).
+- **1 MiB build (for the original 1 MiB flash)**: `BOARD_MW315R_1M=1` builds a 889,976 B uImage named `zxrouter-MW315R-1M` (within the 946,176 B partition), the host test suite passes, and host-side backup validation plus 4 KiB calibration generation match the first 4 KiB of the 8 MiB calibration image. No unmodified 1 MiB hardware (GD25Q08B, 4 KiB erase, U-Boot direct boot, stock Web exploit) has been tested.
 - **Not verified**: real Wi-Fi association/throughput and 24-hour-plus stability.
 
 ## Limits

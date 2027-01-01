@@ -2,9 +2,9 @@
 
 [English](README.md) · 简体中文 · [一键刷机](FLASHING.zh-CN.md) · [One-shot flashing](FLASHING.md)
 
-水星 MW315R v3.0 是基于 MediaTek MT7628KN（MIPS 24KEc，8 MiB DDR1）的 2.4 GHz Wi-Fi 放大器。标准版使用 8 MiB Winbond W25Q64BV Flash，低成本版本使用 1 MiB GigaDevice GD25Q08B Flash；两者的原厂 U-Boot 1.1.3 均保持不变。原厂系统为 TP-Link PNE2.2（VxWorks，非 Linux），其 Web 升级只接受 RSA 签名的原厂包，不能直接上传 eCos 镜像。
+水星 MW315R v3.0 是基于 MediaTek MT7628KN（MIPS 24KEc，8 MiB DDR1）的 2.4 GHz Wi-Fi 放大器。**原厂设备使用 1 MiB GigaDevice GD25Q08B Flash**，原厂 U-Boot 1.1.3 保持不变；本文记录的测试机经过硬件改装，把原 1 MiB Flash 芯片更换为 **8 MiB Winbond W25Q64BV**。原厂系统为 TP-Link PNE2.2（VxWorks，非 Linux），其 Web 升级只接受 RSA 签名的原厂包，不能直接上传 eCos 镜像。
 
-设备已移植到 [Bettapro/mt7628-ecos-repeater](https://github.com/Bettapro/mt7628-ecos-repeater) 的替代 eCos 固件，修改位于 fork [alkaid-ops/mt7628-ecos-repeater](https://github.com/alkaid-ops/mt7628-ecos-repeater)。8 MiB 标准布局（chainloader + eCos）已在实机验证；1 MiB 紧凑布局（U-Boot 直接从 `0xd000` 启动）已完成构建和主机测试，但尚未在 1 MiB 实机上验证。本设备不能运行 OpenWrt / ImmortalWrt：MT7628KN 只有 8 MiB RAM，低于官方最低 64 MiB 要求。
+设备已移植到 [Bettapro/mt7628-ecos-repeater](https://github.com/Bettapro/mt7628-ecos-repeater) 的替代 eCos 固件，修改位于 fork [alkaid-ops/mt7628-ecos-repeater](https://github.com/alkaid-ops/mt7628-ecos-repeater)。8 MiB 标准布局（chainloader + eCos）已在改装 8 MiB Flash 的实机上验证；面向原厂 1 MiB Flash 的 1 MiB 紧凑布局（U-Boot 直接从 `0xd000` 启动）已完成构建和主机测试，但尚未在未改装的 1 MiB 实机上验证。本设备不能运行 OpenWrt / ImmortalWrt：MT7628KN 只有 8 MiB RAM，低于官方最低 64 MiB 要求。
 
 > 每台设备的原厂 Flash 完整备份、Wi-Fi 校准、MAC/序列号身份和凭据只保存在本地私有位置，不进入本仓库，也不包含在固件镜像中。
 
@@ -15,7 +15,7 @@
 | 型号 | 水星 MW315R v3.0 |
 | SoC | MediaTek MT7628KN / MIPS 24KEc / 580 MHz |
 | 内存 | 8 MiB DDR1 |
-| Flash | 8 MiB Winbond W25Q64BV（JEDEC `ef 40 17`）或 1 MiB GigaDevice GD25Q08B（JEDEC `c8 40 14`，4 KiB 扇区，擦除命令 `0x20`） |
+| Flash | 原厂：1 MiB GigaDevice GD25Q08B（JEDEC `c8 40 14`，4 KiB 扇区，擦除命令 `0x20`）。测试机：改装为 8 MiB Winbond W25Q64BV（JEDEC `ef 40 17`） |
 | Bootloader | 原厂 U-Boot 1.1.3（2016-07-04），不修改 |
 | Wi-Fi | 2.4 GHz 802.11n（MT7628KN 内置射频） |
 | 以太网 | 1× 10/100 Mbps RJ45 |
@@ -34,7 +34,7 @@
 
 两种布局的原厂 U-Boot 都位于 `0x000000–0x00d000`，eCos 安装过程不写入该区域。
 
-### 8 MiB 标准布局（板名 `MW315R`）
+### 8 MiB 标准布局（板名 `MW315R`，改装 8 MiB Flash）
 
 | 范围 | 大小 | 内容 |
 | --- | ---: | --- |
@@ -45,7 +45,7 @@
 | `0x050000–0x7f0000` | 7.625 MiB | eCos 固件分区（当前镜像 890,192 B，位于 `0x50000–0x129550`） |
 | `0x7f0000–0x800000` | 64 KiB | 配置备份扇区 |
 
-### 1 MiB 紧凑布局（板名 `MW315R-1M`）
+### 1 MiB 紧凑布局（板名 `MW315R-1M`，原厂 1 MiB Flash）
 
 | 范围 | 大小 | 内容 |
 | --- | ---: | --- |
@@ -55,7 +55,7 @@
 | `0x0fa000–0x0fb000` | 4 KiB | 校准 / MAC 扇区（4 KiB 擦除命令 `0x20`） |
 | `0x0fb000–0x100000` | 20 KiB | 配置备份扇区（5 × 4 KiB） |
 
-原厂 VxWorks 固件本身只使用前 1 MiB（`0x0–0x100000`），所以两种版本的原厂 `CONFIG`（`0xfa000`）、`EXPLOG`（`0xfc000`）、`PROFILE`（`0xfe000`）和 `RADIO`（`0xff000`）偏移相同。
+原厂 VxWorks 固件本身只使用前 1 MiB（`0x0–0x100000`），所以原厂 1 MiB Flash 和改装 8 MiB Flash 的 `CONFIG`（`0xfa000`）、`EXPLOG`（`0xfc000`）、`PROFILE`（`0xfe000`）和 `RADIO`（`0xff000`）偏移相同。
 
 ### 校准与 MAC 扇区
 
@@ -70,8 +70,8 @@
 
 | 文件 | 用途 | 大小 | SHA-256 |
 | --- | --- | ---: | --- |
-| `eCos_MW315R_3.6.49.img` | 8 MiB 布局 eCos uImage（镜像名 `zxrouter-MW315R`） | 890,192 B | `e788a6eac8088251205f1eb8ac574fcc29ed32d352a0f6c92c87ca662b5a6c23` |
-| `eCos_MW315R-1M_3.6.49.img` | 1 MiB 布局 eCos uImage（镜像名 `zxrouter-MW315R-1M`） | 889,976 B | `e821657980715088c0be5ea674f9aaa6f1dc1876c4987d81893852bc945f907c` |
+| `eCos_MW315R_3.6.49.img` | 改装 8 MiB Flash 的 8 MiB 布局 uImage（镜像名 `zxrouter-MW315R`） | 890,192 B | `e788a6eac8088251205f1eb8ac574fcc29ed32d352a0f6c92c87ca662b5a6c23` |
+| `eCos_MW315R-1M_3.6.49.img` | 原厂 1 MiB Flash 的 1 MiB 布局 uImage（镜像名 `zxrouter-MW315R-1M`） | 889,976 B | `e821657980715088c0be5ea674f9aaa6f1dc1876c4987d81893852bc945f907c` |
 | `mw315r-chainloader-128k-20270101.img` | 8 MiB 布局 chainloader，写入 `0xd000` | 131,136 B | `f856470ab5e9b8ab1110bf12999703ff6425228708dbd658efc429dce3686e1a` |
 | `SHA256SUMS.txt` | 上述资产的校验和 | 284 B | — |
 
@@ -93,8 +93,8 @@
 
 ## 验证状态
 
-- **8 MiB 实机（2027-01-01）**：从原厂默认密码状态开始，一键刷机自动设置原厂 Web 密码、备份并校验 8 MiB 完整 Flash、检测 JEDEC ID `ef 40 17`，随后写入 `0xd000` chainloader、`0x40000` 64 KiB 校准和 `0x50000` eCos，读回校验通过并启动 eCos。eCos Web/API 可在 `192.168.11.1` 访问；`fw_used=890,192 B`，`fw_total=7,995,392 B`，板名 `MW315R`，默认 AP `MW315R-AP`。已实测通过 U-Boot 菜单 2 + 私有备份恢复原厂固件，再重新一键刷回 eCos；状态灯启动慢闪/就绪常亮/Reset 快闪已实现在刷入的固件中（见[LED 与按键](#led-与按键)）。
-- **1 MiB 构建**：`BOARD_MW315R_1M=1` 生成的 uImage 为 889,976 B、镜像名 `zxrouter-MW315R-1M`（小于 946,176 B 分区上限），主机测试全部通过；主机侧备份校验和 4 KiB 校准生成与 8 MiB 校准前 4 KiB 一致。尚未在 1 MiB 实机（GD25Q08B、4 KiB 擦除、U-Boot 直接启动、原厂 Web 漏洞）上验证。
+- **8 MiB 实机（2027-01-01，改装 8 MiB Flash）**：从原厂默认密码状态开始，一键刷机自动设置原厂 Web 密码、备份并校验 8 MiB 完整 Flash、检测 JEDEC ID `ef 40 17`，随后写入 `0xd000` chainloader、`0x40000` 64 KiB 校准和 `0x50000` eCos，读回校验通过并启动 eCos。eCos Web/API 可在 `192.168.11.1` 访问；`fw_used=890,192 B`，`fw_total=7,995,392 B`，板名 `MW315R`，默认 AP `MW315R-AP`。已实测通过 U-Boot 菜单 2 + 私有备份恢复原厂固件，再重新一键刷回 eCos；状态灯启动慢闪/就绪常亮/Reset 快闪已实现在刷入的固件中（见[LED 与按键](#led-与按键)）。
+- **1 MiB 构建（面向原厂 1 MiB Flash）**：`BOARD_MW315R_1M=1` 生成的 uImage 为 889,976 B、镜像名 `zxrouter-MW315R-1M`（小于 946,176 B 分区上限），主机测试全部通过；主机侧备份校验和 4 KiB 校准生成与 8 MiB 校准前 4 KiB 一致。尚未在未改装的 1 MiB 实机（GD25Q08B、4 KiB 擦除、U-Boot 直接启动、原厂 Web 漏洞）上验证。
 - **未验证**：真实 Wi-Fi 关联/吞吐及 24 小时以上稳定性。
 
 ## 限制
