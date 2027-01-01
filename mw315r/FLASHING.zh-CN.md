@@ -2,17 +2,11 @@
 
 [English](FLASHING.md) · 简体中文 · [设备说明](README.zh-CN.md)
 
-网线直连原厂 MW315R，主机能打开 `http://192.168.1.1/`（打不开就把主机网卡设为静态 `192.168.1.132/24`，无网关）。刷机期间严禁断电。
+前置条件：网线直连原厂 MW315R，主机能打开 `http://192.168.1.1/`（打不开就把主机网卡设为静态 `192.168.1.132/24`，无网关）；需要管理员（root/`sudo`）权限，因为工具要绑定 UDP 69 端口。刷机期间严禁断电。
 
 ```sh
 git clone https://github.com/alkaid-ops/e-waste.git
 cd e-waste
-MW315R_STOCK_PASSWORD='<原厂Web密码>' python3 mw315r/tools/oneclick_flash.py --yes
-```
-
-无 Docker 时第三条改为：
-
-```sh
 sudo env MW315R_STOCK_PASSWORD='<原厂Web密码>' python3 mw315r/tools/oneclick_flash.py --yes
 ```
 
